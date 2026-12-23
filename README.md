@@ -1,12 +1,12 @@
 # GroceCart
 
-GroceCart is a full-stack grocery commerce and delivery platform. Customers can browse products, manage a cart, place orders, and follow deliveries. Admins manage the catalogue and operations, while delivery agents accept and complete assigned orders.
+GroceCart is a full-stack grocery commerce and delivery platform. Customers can browse products, manage a cart, place orders, and follow deliveries. Admins manage the catalogue and operations, delivery agents complete assigned orders, and dark-store teams handle picking and packing.
 
 ## Features
 
 - Customer storefront with product search, categories, product details, cart, addresses, checkout, and order history
 - Guest-cart persistence and authenticated-cart support
-- Role-based customer, admin, and delivery-agent experiences
+- Role-based customer, admin, delivery-agent, dark-store-manager, and dark-store-employee experiences
 - Admin tools for products, users, delivery agents, orders, and dashboard metrics
 - Delivery workflow for accepting, tracking, and completing orders, with earnings history
 - Real-time delivery-location updates through Socket.IO

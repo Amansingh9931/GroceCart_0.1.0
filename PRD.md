@@ -2,7 +2,7 @@
 
 ## 1. Product Overview
 
-GroceCart is a grocery delivery and commerce platform that allows customers to browse products, add them to a cart, place orders, and receive deliveries. The platform also supports three user roles: customer, admin, and delivery agent. It is designed as a full-stack web application with a React frontend and Express/MongoDB backend.
+GroceCart is a grocery delivery and commerce platform that allows customers to browse products, add them to a cart, place orders, and receive deliveries. The platform supports customer, admin, delivery agent, dark-store manager, and dark-store employee roles. It is designed as a full-stack web application with a React frontend and Express/MongoDB backend.
 
 The product aims to provide a streamlined online grocery shopping experience similar to quick-commerce platforms, while also supporting operations and fulfillment workflows.
 
@@ -83,6 +83,401 @@ Primary needs:
 - ability to accept a delivery
 - active delivery management
 - delivery completion and earnings tracking
+
+### 5.4 Dark-Store Manager
+
+A store operations manager responsible for one dark store, its employees, inventory, incoming orders, and packing performance.
+
+Primary needs:
+
+- monitor all orders assigned to the store
+- manage store inventory and stock thresholds
+- assign or reassign orders to packing employees
+- monitor packing progress and exceptions
+- manage employee availability and access
+- view store-level operational metrics
+
+### 5.5 Dark-Store Employee / Packer
+
+A store employee who receives assigned orders, collects the ordered products, packs them, and hands them over for delivery.
+
+Primary needs:
+
+- view assigned packing tasks
+- scan or select products while picking
+- record substitutions or shortages
+- mark individual items and the full order as packed
+- report packing exceptions
+- hand over the completed order to a delivery agent
+
+---
+
+## 5.6 Dark-Store Operations Extension
+
+### 5.6.1 Product Goal
+
+Add a two-role dark-store fulfillment layer between customer checkout and delivery-agent pickup. The dark-store manager controls store operations, while dark-store employees perform the physical picking and packing workflow.
+
+The extension must preserve the existing customer, admin, and delivery-agent flows.
+
+### 5.6.2 Proposed Roles
+
+| Role | Internal role value | Responsibility |
+| --- | --- | --- |
+| Dark-store manager | `darkStoreManager` | Manage one store, employees, inventory, order assignment, and store metrics |
+| Dark-store employee / packer | `darkStoreEmployee` | Pick, pack, and hand over assigned orders |
+
+Roles must remain separate from the existing `admin` role. A manager must not automatically receive global admin permissions.
+
+### 5.6.3 Dark-Store Manager Features
+
+- authenticate into a manager-only dashboard
+- view store details, opening status, and assigned orders
+- view order queues grouped by Pending Packing, Assigned, Picking, Packed, and Exception
+- assign an order to an available employee
+- reassign an order when an employee is unavailable
+- view employee availability and current workload
+- create, deactivate, or re-enable employee accounts
+- view stock levels, low-stock products, and unavailable products
+- update inventory quantities and stock thresholds
+- accept or reject packing exceptions such as shortages and substitutions
+- review item-level packing progress
+- mark an order ready for delivery handover
+- view store metrics such as orders packed, average packing time, exception rate, and employee productivity
+- receive alerts for overdue, unassigned, or exception orders
+
+### 5.6.4 Dark-Store Employee / Packer Features
+
+- authenticate into a packer-only dashboard
+- view assigned orders in priority and due-time order
+- open an order and view each item, quantity, location/bin, and substitute rules
+- mark items as picked or packed
+- scan a product barcode or search by product name when scanning is unavailable
+- record a shortage, damaged item, incorrect item, or substitution request
+- add packing notes and reason codes
+- mark the complete order as packed
+- print or display a packing label
+- confirm handover to a delivery agent
+- view personal task history and packing statistics
+
+### 5.6.5 Required Order Lifecycle
+
+The existing customer delivery lifecycle must be extended without breaking existing status values:
+
+```text
+Pending
+→ Store Assigned
+→ Packing Assigned
+→ Picking
+→ Packed
+→ Ready for Handover
+→ Accepted by Delivery Agent
+→ Out for Delivery
+→ Delivered
+```
+
+Exception states:
+
+```text
+Packing Exception
+Cancelled
+```
+
+Rules:
+
+- a customer order remains `Pending` until a dark store accepts it
+- only a manager or store automation can assign a store
+- only an assigned employee can update their own packing task
+- an order cannot become `Packed` unless every required item is packed or explicitly resolved
+- a packed order cannot be handed to delivery until a manager or authorized system action confirms readiness
+- delivery-agent acceptance must occur only after the order is ready for handover
+- cancellation and exception transitions require a reason and audit history
+
+### 5.6.6 System Design
+
+#### Role and Authentication Design
+
+- add `darkStoreManager` and `darkStoreEmployee` to the user role enum
+- store the dark store identifier on the user record
+- use one JWT authentication flow with role and store identifiers in the token or a server-side session lookup
+- protect APIs with role middleware and store-scoping middleware
+- prevent a manager or employee from accessing another store's data
+- keep global admin access separate from store-manager access
+
+#### Data Model Additions
+
+Add a `DarkStore` model:
+
+- `name`
+- `code`
+- `address`
+- `location` or coordinates
+- `status` (`active`, `inactive`)
+- `openingHours`
+- `serviceRadius`
+- `managerIds`
+- `employeeIds`
+- `createdAt`, `updatedAt`
+
+Add or extend user fields:
+
+- `role`
+- `darkStoreId`
+- `employeeCode`
+- `availability` (`available`, `busy`, `offline`)
+- `activeTaskCount`
+
+Add a `FulfillmentTask` model:
+
+- `orderId`
+- `darkStoreId`
+- `assignedEmployeeId`
+- `status`
+- `priority`
+- `dueAt`
+- `startedAt`
+- `packedAt`
+- `handoverAt`
+- `exceptionReason`
+- `createdAt`, `updatedAt`
+
+Add item-level packing records:
+
+- `orderItemId`
+- `productId`
+- `requestedQuantity`
+- `pickedQuantity`
+- `packedQuantity`
+- `status` (`pending`, `picked`, `packed`, `short`, `substituted`, `damaged`)
+- `substituteProductId`
+- `reasonCode`
+- `notes`
+- `pickedBy`
+- `packedBy`
+
+Extend the order model:
+
+- `darkStoreId`
+- `fulfillmentTaskId`
+- `storeAssignedAt`
+- `packingAssignedAt`
+- `packingStartedAt`
+- `packedAt`
+- `readyForHandoverAt`
+- `handoverAt`
+- `packingException`
+
+#### API Groups
+
+Add:
+
+| Prefix | Responsibility |
+| --- | --- |
+| `/api/dark-store` | Store profile, status, metrics, and manager operations |
+| `/api/dark-store/employee` | Employee profile, availability, and task access |
+| `/api/fulfillment` | Task assignment, item progress, exceptions, packing, and handover |
+| `/api/inventory` | Store inventory quantities, thresholds, and availability |
+
+Example endpoints:
+
+```text
+GET    /api/dark-store/orders
+POST   /api/dark-store/orders/:orderId/assign
+POST   /api/dark-store/orders/:orderId/reassign
+GET    /api/dark-store/employees
+POST   /api/dark-store/employees
+PATCH  /api/dark-store/employees/:id/status
+GET    /api/fulfillment/tasks
+GET    /api/fulfillment/tasks/:taskId
+PATCH  /api/fulfillment/tasks/:taskId/start
+PATCH  /api/fulfillment/tasks/:taskId/items/:itemId
+POST   /api/fulfillment/tasks/:taskId/exceptions
+POST   /api/fulfillment/tasks/:taskId/pack
+POST   /api/fulfillment/tasks/:taskId/handover
+GET    /api/inventory
+PATCH  /api/inventory/:productId
+```
+
+#### Frontend Pages
+
+Manager routes:
+
+```text
+/dark-store-manager
+/dark-store-manager/orders
+/dark-store-manager/employees
+/dark-store-manager/inventory
+/dark-store-manager/exceptions
+/dark-store-manager/metrics
+```
+
+Employee routes:
+
+```text
+/dark-store-employee
+/dark-store-employee/tasks
+/dark-store-employee/tasks/:taskId
+/dark-store-employee/history
+```
+
+Use shared components for role-protected layouts, task cards, item progress, exception dialogs, and status badges.
+
+#### Concurrency and Data Integrity
+
+- use MongoDB transactions for assignment, pack completion, and handover transitions
+- use conditional status updates to prevent two employees from claiming the same task
+- use optimistic concurrency or a version field for inventory updates
+- reserve stock when an order is assigned to a store
+- release reserved stock when an order is cancelled or an exception is approved
+- never update inventory from the browser; all changes must pass through authenticated APIs
+- write an audit record for assignment, reassignment, status changes, exception decisions, inventory changes, and handover
+
+#### Real-Time and Notifications
+
+- notify managers when a task is overdue, an exception occurs, or stock is low
+- notify employees when a task is assigned or reassigned
+- notify delivery agents when an order becomes ready for handover
+- use Socket.IO room names scoped by store and role, for example `dark-store:<storeId>` and `employee:<userId>`
+- do not expose other stores' events through shared rooms
+
+#### Security Requirements
+
+- require authentication for every dark-store API
+- enforce role checks and store-level ownership on every request
+- prevent employee self-promotion to manager
+- prevent a manager from modifying another store
+- validate all status transitions server-side
+- validate quantities as positive integers and prevent quantity overflow
+- sanitize notes and reason text
+- log authorization failures without exposing sensitive data
+- use rate limiting on login and status mutation endpoints
+
+#### Non-Functional Requirements
+
+- a task list should load within 2 seconds for a normal store workload
+- assignment and status mutation APIs should return within 500 ms at the 95th percentile under expected load
+- support concurrent packing by multiple employees
+- preserve task and audit history for operational traceability
+- provide mobile-friendly employee screens for phones and tablets
+- make the employee workflow usable with a barcode scanner and keyboard
+- support retry-safe API requests for unstable store network connections
+
+### 5.6.7 Implementation Todo List
+
+#### Phase 1: Requirements and Domain Model
+
+- [ ] Confirm dark-store and store-manager ownership rules
+- [ ] Confirm whether one manager can manage multiple stores
+- [ ] Confirm whether an employee can work at multiple stores
+- [ ] Define allowed status transitions and exception reason codes
+- [ ] Define substitution and shortage policies
+- [ ] Define stock reservation and cancellation rules
+- [ ] Define delivery handover approval rules
+- [ ] Add role and store fields to the user model
+- [ ] Create the `DarkStore` model
+- [ ] Create the `FulfillmentTask` model
+- [ ] Add item-level packing records
+- [ ] Extend the order model with store and fulfillment timestamps
+- [ ] Add audit-log records for operational mutations
+
+#### Phase 2: Authentication and Authorization
+
+- [ ] Add `darkStoreManager` and `darkStoreEmployee` role values
+- [ ] Add role-specific login and dashboard routing
+- [ ] Add manager and employee route guards
+- [ ] Add role middleware for dark-store APIs
+- [ ] Add store-scoping middleware
+- [ ] Add tests for cross-store access attempts
+- [ ] Add tests for employee privilege escalation attempts
+- [ ] Add account creation and deactivation flows for managers
+
+#### Phase 3: Manager Backend
+
+- [ ] Create dark-store profile and status APIs
+- [ ] Create store order queue APIs
+- [ ] Create order assignment and reassignment APIs
+- [ ] Create employee list, availability, and workload APIs
+- [ ] Create inventory list and update APIs
+- [ ] Create exception review and decision APIs
+- [ ] Create store metrics APIs
+- [ ] Add transaction-safe assignment logic
+- [ ] Add manager audit logging
+
+#### Phase 4: Employee Backend
+
+- [ ] Create employee task-list APIs
+- [ ] Create task detail APIs
+- [ ] Add task claim/start logic
+- [ ] Add item pick and pack mutation APIs
+- [ ] Add shortage, damage, and substitution exception APIs
+- [ ] Add task completion and packed-order APIs
+- [ ] Add handover confirmation APIs
+- [ ] Add employee task-history APIs
+- [ ] Add optimistic locking or conditional status updates
+
+#### Phase 5: Manager Frontend
+
+- [ ] Create manager layout and navigation
+- [ ] Create manager dashboard metrics
+- [ ] Create order queue with status filters
+- [ ] Create order assignment and reassignment UI
+- [ ] Create employee management UI
+- [ ] Create inventory and low-stock UI
+- [ ] Create exception review UI
+- [ ] Create store operational metrics UI
+- [ ] Add manager-specific loading, error, and empty states
+
+#### Phase 6: Employee Frontend
+
+- [ ] Create employee layout and navigation
+- [ ] Create assigned-task list
+- [ ] Create task detail with item list and bin/location
+- [ ] Add item pick/pack controls
+- [ ] Add barcode/search product lookup
+- [ ] Add shortage and substitution dialogs
+- [ ] Add packing completion confirmation
+- [ ] Create task history screen
+- [ ] Add mobile-friendly and offline-resilient behavior
+
+#### Phase 7: Real-Time and Integrations
+
+- [ ] Add scoped Socket.IO rooms for stores, managers, employees, and delivery agents
+- [ ] Notify managers of overdue tasks and exceptions
+- [ ] Notify employees of assignment and reassignment
+- [ ] Notify delivery agents when an order is ready
+- [ ] Integrate store inventory with order reservation
+- [ ] Integrate handover with delivery-agent assignment
+- [ ] Add printable packing labels or QR codes
+
+#### Phase 8: Testing and Release
+
+- [ ] Add unit tests for status transition rules
+- [ ] Add unit tests for stock reservation and release
+- [ ] Add API tests for role and store authorization
+- [ ] Add concurrency tests for simultaneous task claims
+- [ ] Add integration tests for full checkout-to-handover flow
+- [ ] Add frontend tests for manager assignment flows
+- [ ] Add frontend tests for employee pack flows
+- [ ] Add mobile/responsive UI tests
+- [ ] Add performance tests for task queues and inventory updates
+- [ ] Add monitoring for failed transitions, overdue tasks, and exceptions
+- [ ] Document deployment, environment variables, and rollback steps
+
+### 5.6.8 Acceptance Criteria
+
+- A dark-store manager can log in and see only their assigned store
+- A dark-store employee can log in and see only tasks assigned to them
+- A manager can assign an order to an available employee
+- An employee can start a task, pick items, and mark the order packed
+- An order cannot be marked packed while required items remain unresolved
+- A manager can review and resolve shortages or substitutions
+- A packed order becomes ready for delivery handover
+- A delivery agent cannot accept an order before it is ready for handover
+- Cross-store access is denied
+- Reassignment does not allow two employees to modify the same task simultaneously
+- Inventory reservations are released correctly for cancelled or rejected tasks
+- Store metrics reflect completed, overdue, and exception tasks accurately
+- All operational mutations are recorded in the audit history
 
 ---
 
@@ -446,6 +841,6 @@ These technologies support the business flow for grocery commerce and delivery o
 
 ## 20. Final Product Summary
 
-GroceCart is a grocery commerce and delivery platform built for three major user groups: shoppers, admins, and delivery agents. It combines product browsing, cart management, secure ordering, operational dashboards, and fulfillment workflows in one end-to-end system.
+GroceCart is a grocery commerce and delivery platform built for five major user groups: shoppers, admins, delivery agents, dark-store managers, and dark-store employees. It combines product browsing, cart management, secure ordering, operational dashboards, and fulfillment workflows in one end-to-end system.
 
 The MVP delivers the core digital grocery experience and operational backend required to run a small to mid-scale grocery business efficiently.
