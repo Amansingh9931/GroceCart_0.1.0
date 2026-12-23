@@ -116,29 +116,266 @@ npm run dev
 
 Open the Vite URL shown in the frontend terminal, normally `http://localhost:5173`.
 
-## Run with Docker
+## Run with Docker and Docker Compose
 
-1. Create and configure `Backend/.env`. Docker Compose supplies the internal MongoDB and Redis connection values.
-2. Build the frontend with its environment file and run:
+### 1. Prerequisites
 
-   ```powershell
-   docker compose --env-file Frontend/.env up --build
-   ```
+- Install Docker Desktop and start it.
+- Open PowerShell.
+- Verify Docker is available:
 
-3. Open `http://localhost`.
+  ```powershell
+  docker --version
+  docker compose version
+  ```
 
-The frontend's `VITE_GEOAPIFY_KEY` is injected at build time, so pass
-`Frontend/.env` with `--env-file` when building the Docker frontend. The Docker
-stack starts MongoDB, Redis, the Express/Socket.IO API, and an Nginx-served
-frontend. Nginx proxies `/api` and `/socket.io` to the backend. MongoDB and Redis
-data are persisted in named Docker volumes.
+- Change to the repository root:
 
-Useful commands:
+  ```powershell
+  Set-Location C:\Users\amans\Desktop\projects\GroceCart-New
+  ```
+
+### 2. Create environment files
+
+Create local copies of the example files:
+
+```powershell
+Copy-Item Backend/.env.example Backend/.env
+Copy-Item Frontend/.env.example Frontend/.env
+```
+
+Edit both files:
+
+```powershell
+notepad Backend/.env
+notepad Frontend/.env
+```
+
+At minimum, replace the placeholder values in `Backend/.env`, including
+`JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and Cloudinary credentials.
+Keep `Frontend/.env` values as follows for Docker Compose:
+
+```env
+VITE_BACKEND_URL=
+VITE_GEOAPIFY_KEY=your_geoapify_key
+```
+
+`VITE_BACKEND_URL` is empty because Nginx proxies `/api` and `/socket.io` to
+the backend. `VITE_GEOAPIFY_KEY` is injected when the frontend image is built.
+
+### 3. Validate the Compose configuration
+
+```powershell
+docker compose --env-file Frontend/.env config
+```
+
+This should print the resolved services without starting them.
+
+### 4. Build and run the complete project
+
+Build all images and start all containers in the background:
+
+```powershell
+docker compose --env-file Frontend/.env up --build -d
+```
+
+The Compose stack starts:
+
+- MongoDB with persistent data
+- Redis with persistent data
+- the Express and Socket.IO backend
+- the Vite-built frontend served by Nginx
+
+### 5. Check container status
+
+```powershell
+docker compose ps
+```
+
+Wait until MongoDB and Redis show a healthy status. The backend and frontend
+should show `Up`.
+
+### 6. Open the application
+
+Open:
+
+```text
+http://localhost
+```
+
+The frontend uses Nginx to proxy `/api` and `/socket.io` to the backend.
+
+### 7. View logs
+
+View all logs:
 
 ```powershell
 docker compose logs -f
+```
+
+View only the backend or frontend:
+
+```powershell
+docker compose logs -f backend
+docker compose logs -f frontend
+```
+
+Stop following logs with `Ctrl+C`.
+
+### 8. Run commands inside containers
+
+Open a shell in the backend:
+
+```powershell
+docker compose exec backend sh
+```
+
+Open a shell in the frontend/Nginx container:
+
+```powershell
+docker compose exec frontend sh
+```
+
+Exit a container shell with:
+
+```powershell
+exit
+```
+
+### 9. Stop and restart the project
+
+Stop containers without deleting them:
+
+```powershell
+docker compose stop
+```
+
+Start existing containers:
+
+```powershell
+docker compose start
+```
+
+Restart containers:
+
+```powershell
+docker compose restart
+```
+
+Stop and remove containers and the Compose network:
+
+```powershell
 docker compose down
-docker compose down -v # removes local Docker MongoDB and Redis data
+```
+
+### 10. Rebuild after code or environment changes
+
+After changing frontend code or `Frontend/.env`:
+
+```powershell
+docker compose --env-file Frontend/.env up --build -d
+```
+
+After changing backend code:
+
+```powershell
+docker compose up --build -d backend
+```
+
+Force a complete rebuild without cached layers:
+
+```powershell
+docker compose --env-file Frontend/.env build --no-cache
+docker compose --env-file Frontend/.env up -d
+```
+
+### 11. Remove stored database data
+
+This deletes MongoDB and Redis data:
+
+```powershell
+docker compose down -v
+```
+
+Use this only when you intentionally want a clean database and cache.
+
+### Docker CLI alternative
+
+Use this method when you want to build and run each Dockerfile manually.
+
+Create a network and persistent volumes:
+
+```powershell
+docker network create grocecart-network
+docker volume create grocecart-mongo-data
+docker volume create grocecart-redis-data
+```
+
+Run MongoDB and Redis:
+
+```powershell
+docker run -d --name grocecart-mongodb `
+  --network grocecart-network `
+  -v grocecart-mongo-data:/data/db `
+  mongo:8
+
+docker run -d --name grocecart-redis `
+  --network grocecart-network `
+  -v grocecart-redis-data:/data `
+  redis:7-alpine redis-server --appendonly yes
+```
+
+Build and run the backend:
+
+```powershell
+docker build -t grocecart-backend ./Backend
+
+docker run -d --name grocecart-backend `
+  --network grocecart-network `
+  --env-file Backend/.env `
+  -e PORT=8000 `
+  -e MONGODB_URL=mongodb://grocecart-mongodb:27017/grocecart `
+  -e REDIS_URL=redis://grocecart-redis:6379 `
+  -e CORS_ORIGIN=http://localhost `
+  -p 8000:8000 `
+  grocecart-backend
+```
+
+Build and run the frontend. Replace `<YOUR_GEOAPIFY_KEY>` with your key:
+
+```powershell
+docker build `
+  --build-arg VITE_BACKEND_URL="" `
+  --build-arg VITE_GEOAPIFY_KEY="<YOUR_GEOAPIFY_KEY>" `
+  -t grocecart-frontend ./Frontend
+
+docker run -d --name grocecart-frontend `
+  --network grocecart-network `
+  -p 80:80 `
+  grocecart-frontend
+```
+
+Open `http://localhost`.
+
+Run commands inside manually started containers:
+
+```powershell
+docker exec -it grocecart-backend sh
+docker exec -it grocecart-frontend sh
+```
+
+Stop and remove manually started containers:
+
+```powershell
+docker stop grocecart-frontend grocecart-backend grocecart-redis grocecart-mongodb
+docker rm grocecart-frontend grocecart-backend grocecart-redis grocecart-mongodb
+```
+
+Remove the manual network and volumes:
+
+```powershell
+docker network rm grocecart-network
+docker volume rm grocecart-mongo-data grocecart-redis-data
 ```
 
 ## Available scripts
