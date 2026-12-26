@@ -2,6 +2,12 @@ import mongoose from "mongoose";
 
 const productSchema = new mongoose.Schema(
   {
+    catalogId: {
+      type: String,
+      unique: true,
+      sparse: true,
+    },
+
     name: {
       type: String,
       required: true,
@@ -23,6 +29,22 @@ const productSchema = new mongoose.Schema(
     },
 
     category: {
+      type: String,
+    },
+
+    subCategory: {
+      type: String,
+    },
+
+    quantity: {
+      type: String,
+    },
+
+    originalPrice: {
+      type: Number,
+    },
+
+    source: {
       type: String,
     },
 
