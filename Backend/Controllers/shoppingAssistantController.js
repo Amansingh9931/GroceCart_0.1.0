@@ -1,5 +1,4 @@
 import productModel from "../Models/ProductModel.js";
-import { getCatalogProducts } from "../Services/catalogService.js";
 
 const MAX_MESSAGE_LENGTH = 600;
 const MAX_HISTORY = 8;
@@ -58,11 +57,10 @@ export const chatWithShoppingAssistant = async (req, res) => {
     const latestMessage = [...messages].reverse().find((item) => item.role === "user")?.content?.trim();
     if (!latestMessage) return res.status(400).json({ success: false, message: "A message is required." });
 
-    const [databaseProducts, catalogProducts] = await Promise.all([
-      productModel.find({ $or: [{ stock: { $gt: 0 } }, { stock: { $exists: false } }] }).lean(),
-      getCatalogProducts(),
-    ]);
-    const products = [...databaseProducts, ...catalogProducts]
+    const databaseProducts = await productModel
+      .find({ $or: [{ stock: { $gt: 0 } }, { stock: { $exists: false } }] })
+      .lean();
+    const products = databaseProducts
       .map(toAssistantProduct)
       .filter((product) => product.inStock);
     const relevantProducts = [...products]
