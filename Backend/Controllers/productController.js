@@ -1,10 +1,9 @@
 import cloudinary from "../Config/cloudinary.js";
 import productModel from "../Models/ProductModel.js";
 import mongoose from "mongoose";
-import { findCatalogProduct, getCatalogProducts } from "../Services/catalogService.js";
 import { cacheDelete, cacheGet, cacheSet } from "../Services/cacheService.js";
 
-const CATALOGUE_CACHE_KEY = "catalogue:all-products:v1";
+const CATALOGUE_CACHE_KEY = "catalogue:mongodb-products:v1";
 const CATALOGUE_CACHE_TTL_SECONDS = 300;
 
 const addProduct = async (req, res) => {
@@ -157,12 +156,6 @@ const singleProduct = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const catalogProduct = await findCatalogProduct(id);
-    if (catalogProduct) {
-      return res.status(200).json({ success: true, product: catalogProduct });
-    }
-
-    // Invalid Mongo ID
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
@@ -214,7 +207,8 @@ const listProduct = async (req, res) => {
   }
 };
 
-// Public catalogue: products created in MongoDB plus the bundled CSV catalogue.
+
+// Public catalogue: products stored in MongoDB.
 const listAllProducts = async (req, res) => {
   try {
     const cachedCatalogue = await cacheGet(CATALOGUE_CACHE_KEY);
@@ -222,14 +216,8 @@ const listAllProducts = async (req, res) => {
       return res.json({ success: true, products: cachedCatalogue, cached: true });
     }
 
-    const [databaseProducts, catalogProducts] = await Promise.all([
-      // Listing only reads product fields; lean objects avoid Mongoose document
-      // hydration for a faster catalogue response.
-      productModel.find({}).lean(),
-      getCatalogProducts(),
-    ]);
-
-    const products = [...databaseProducts, ...catalogProducts];
+    // Lean objects avoid Mongoose document hydration for a faster catalogue response.
+    const products = await productModel.find({}).lean();
     await cacheSet(CATALOGUE_CACHE_KEY, products, CATALOGUE_CACHE_TTL_SECONDS);
     res.json({ success: true, products, cached: false });
   } catch (err) {
