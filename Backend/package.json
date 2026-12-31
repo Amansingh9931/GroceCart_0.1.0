@@ -9,6 +9,7 @@
     "import-catalog": "node scripts/import-catalog.js",
     "migrate-orders": "node scripts/migrate-orders-phase2.js",
     "migrate-dark-store": "node scripts/migrate-dark-store.js",
+    "backup:mongo": "node scripts/backup-mongo.js",
     "test": "node --test test/**/*.test.js"
   },
   "keywords": [],

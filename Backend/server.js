@@ -1,4 +1,6 @@
 import express from "express";
+import crypto from "crypto";
+import mongoose from "mongoose";
 import cors from "cors";
 import "dotenv/config";
 import connectDB from "./Config/db.js";
@@ -24,6 +26,39 @@ const corsOrigins = (process.env.CORS_ORIGIN || "http://localhost:5173")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
+
+const requestLogger = (req, res, next) => {
+  const requestId = crypto.randomUUID();
+  const startedAt = Date.now();
+  req.requestId = requestId;
+  res.setHeader("X-Request-ID", requestId);
+  res.on("finish", () => {
+    console.log(JSON.stringify({
+      level: "info",
+      requestId,
+      method: req.method,
+      path: req.originalUrl,
+      statusCode: res.statusCode,
+      durationMs: Date.now() - startedAt,
+    }));
+  });
+  next();
+};
+
+app.use(requestLogger);
+
+app.get("/health", (req, res) => {
+  res.json({ success: true, status: "ok", requestId: req.requestId });
+});
+
+app.get("/ready", (req, res) => {
+  const ready = mongoose.connection.readyState === 1;
+  res.status(ready ? 200 : 503).json({
+    success: ready,
+    status: ready ? "ready" : "not-ready",
+    mongo: mongoose.connection.readyState,
+  });
+});
 
 //connect to database
 await connectDB();
@@ -55,6 +90,28 @@ app.use("/api/address", addressRouter);
 app.use("/api/delivery", deliveryRouter);
 app.use("/api/assistant", shoppingAssistantRouter);
 app.use("/api/store", storeRouter);
+
+app.use((req, res) => {
+  res.status(404).json({ success: false, message: "Route not found", requestId: req.requestId });
+});
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = error.status || error.statusCode || 500;
+  console.error(JSON.stringify({
+    level: "error",
+    requestId: req.requestId,
+    method: req.method,
+    path: req.originalUrl,
+    statusCode: status,
+    message: status === 500 ? "Internal server error" : error.message,
+  }));
+  res.status(status).json({
+    success: false,
+    message: status === 500 ? "Internal server error" : error.message,
+    requestId: req.requestId,
+  });
+});
 
 
 //test route

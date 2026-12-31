@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Filter, ShoppingCart, SlidersHorizontal, Star } from "lucide-react";
 import { ShopContext } from "../../Context/ShopContext.jsx";
@@ -8,34 +8,6 @@ import api from "../../Api/axios.js";
 const PAGE_SIZE = 24;
 const fallbackImage = "https://placehold.co/420x320/f1f5f9/64748b?text=Product";
 const titleCase = (value) => value.replace(/\b\w/g, (letter) => letter.toUpperCase());
-
-const withinOneEdit = (first, second) => {
-  if (Math.abs(first.length - second.length) > 1) return false;
-  let firstIndex = 0;
-  let secondIndex = 0;
-  let edits = 0;
-  while (firstIndex < first.length && secondIndex < second.length) {
-    if (first[firstIndex] === second[secondIndex]) {
-      firstIndex += 1;
-      secondIndex += 1;
-    } else if (edits === 1) {
-      return false;
-    } else {
-      edits += 1;
-      if (first.length > second.length) firstIndex += 1;
-      else if (second.length > first.length) secondIndex += 1;
-      else { firstIndex += 1; secondIndex += 1; }
-    }
-  }
-  return true;
-};
-
-const matchesSearch = (product, query) => {
-  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  if (!terms.length) return true;
-  const words = `${product.name} ${product.category || ""} ${product.subCategory || ""}`.toLowerCase().match(/[a-z0-9]+/g) || [];
-  return terms.every((term) => words.some((word) => word.includes(term) || (term.length >= 4 && withinOneEdit(word, term))));
-};
 
 function ProductCard({ product, quantity, onAdd, onUpdate, onOpen }) {
   const discount = product.originalPrice > product.price ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100) : 0;
