@@ -14,6 +14,7 @@ import addressRouter from "./Route/user/AddressRoute.js";
 import deliveryRouter from "./Route/delivery/DeliveryRoute.js";
 import shoppingAssistantRouter from "./Route/user/ShoppingAssistantRoute.js";
 import { initializeCache } from "./Services/cacheService.js";
+import { ensureAdminUser } from "./Services/adminBootstrap.js";
 
 const app = express();
 const PORT = process.env.PORT || 8000;
@@ -25,6 +26,7 @@ const corsOrigins = (process.env.CORS_ORIGIN || "http://localhost:5173")
 
 //connect to database
 await connectDB();
+await ensureAdminUser();
 await initializeCache();
 //setup socket
 setupSocket(server);

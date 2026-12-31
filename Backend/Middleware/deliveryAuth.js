@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
+import UserModel from "../Models/UserModel.js";
 
-const deliveryAuth = (req, res, next) => {
+const deliveryAuth = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
 
@@ -14,16 +15,20 @@ const deliveryAuth = (req, res, next) => {
     const token = authHeader.split(" ")[1];
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    const role = (decoded.role || "").toLowerCase();
+    const user = await UserModel.findById(decoded.id)
+      .select("_id role status")
+      .lean();
+
+    const role = (user?.role || "").toLowerCase();
     // Allow deliveryBoy / delivery, and admin for supervisory access
-    if (role !== "deliveryboy" && role !== "delivery" && role !== "admin") {
+    if (!user || user.status !== "active" || (role !== "deliveryboy" && role !== "delivery" && role !== "admin")) {
       return res.status(403).json({
         success: false,
         message: "Access denied. Delivery partner role required.",
       });
     }
 
-    req.user = decoded;
+    req.user = { id: user._id, role: user.role };
     next();
   } catch (err) {
     return res.status(401).json({
