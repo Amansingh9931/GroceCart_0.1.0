@@ -2,7 +2,10 @@ import UserModel from "../Models/UserModel.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import validator from "validator";
+import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
+import PasswordResetTokenModel from "../Models/PasswordResetTokenModel.js";
+import { sendPasswordResetEmail } from "../Services/emailService.js";
 import "dotenv/config";
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
@@ -85,11 +88,8 @@ export const registerUser = async (req, res) => {
       }
     }
 
-    if (role === "admin") {
-      return res.status(403).json({ message: "Admin registration blocked" });
-    }
-
     const hashedPassword = await bcrypt.hash(password, 10);
+    const isDeliveryAgent = role === "deliveryBoy";
 
     const user = await UserModel.create({
       name,
@@ -97,9 +97,9 @@ export const registerUser = async (req, res) => {
       password: hashedPassword,
       mobile,
       address: address || "",
-      role: role === "deliveryBoy" ? "deliveryBoy" : "user",
+      role: isDeliveryAgent ? "deliveryBoy" : "user",
       authProvider: "manual",
-      status: "active",
+      status: isDeliveryAgent ? "pendingApproval" : "active",
     });
 
     const token = jwt.sign(
@@ -108,9 +108,9 @@ export const registerUser = async (req, res) => {
       { expiresIn: process.env.JWT_EXPIRES }
     );
 
-    res.status(201).json({
+    res.status(isDeliveryAgent ? 202 : 201).json({
       success: true,
-      token,
+      token: isDeliveryAgent ? null : token,
       user: {
         _id: user._id,
         name: user.name,
@@ -118,6 +118,9 @@ export const registerUser = async (req, res) => {
         address: user.address,
         role: user.role,
         status: user.status,
+        message: isDeliveryAgent
+          ? "Delivery agent registration submitted for admin approval."
+          : undefined,
       },
     });
   } catch (error) {
@@ -131,46 +134,21 @@ export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // ADMIN LOGIN
-    if (
-      email.toLowerCase() === process.env.ADMIN_EMAIL.toLowerCase() &&
-      password === process.env.ADMIN_PASSWORD
-    ) {
-      const token = jwt.sign(
-        { id: "admin", role: "admin" },
-        process.env.JWT_SECRET,
-        { expiresIn: process.env.JWT_EXPIRES }
-      );
-
-      return res.json({
-        success: true,
-        token,
-        user: {
-          name: "Admin",
-          email,
-          role: "admin",
-        },
-      });
-    }
-
     const user = await UserModel.findOne({
       email: email.toLowerCase().trim(),
     });
 
     if (!user) return res.status(404).json({ message: "User not found" });
 
-    // Check user status
-    if (user.status === "inactive") {
-      return res.status(403).json({ 
-        message: "Your account is inactive. Please contact support.",
-        status: "inactive"
-      });
-    }
-
-    if (user.status === "banned") {
-      return res.status(403).json({ 
-        message: "Your account has been banned. You cannot login.",
-        status: "banned"
+    if (user.status !== "active") {
+      const messages = {
+        pendingApproval: "Your delivery agent account is awaiting admin approval.",
+        inactive: "Your account is inactive. Please contact support.",
+        banned: "Your account has been banned. You cannot login.",
+      };
+      return res.status(403).json({
+        message: messages[user.status] || "Your account is not active.",
+        status: user.status,
       });
     }
 
@@ -356,78 +334,70 @@ export const getAdminStats = async (req, res) => {
   }
 };
 
-// FORGOT & RESET PASSWORD (BY EMAIL)
-export const forgotPassword = async (req, res) => {
+export const requestPasswordReset = async (req, res) => {
   try {
-    const { email, newPassword, password } = req.body;
-    const finalPassword = newPassword || password;
-
-    if (!email || !finalPassword) {
-      return res.status(400).json({
-        success: false,
-        message: "Email and new password are required",
-      });
-    }
+    const email = String(req.body?.email || "").toLowerCase().trim();
+    const genericMessage = "If that account exists, a password reset link has been sent.";
 
     if (!validator.isEmail(email)) {
-      return res.status(400).json({
-        success: false,
-        message: "Please enter a valid email address",
+      return res.status(400).json({ success: false, message: "Please enter a valid email address." });
+    }
+
+    const user = await UserModel.findOne({ email });
+    if (user && user.role !== "admin" && user.status !== "banned") {
+      const rawToken = crypto.randomBytes(32).toString("hex");
+      const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+      await PasswordResetTokenModel.deleteMany({ userId: user._id });
+      await PasswordResetTokenModel.create({
+        userId: user._id,
+        tokenHash,
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+      });
+
+      const frontendUrl = (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
+      await sendPasswordResetEmail({
+        to: user.email,
+        resetUrl: `${frontendUrl}/forgot-password?token=${encodeURIComponent(rawToken)}`,
       });
     }
 
-    if (finalPassword.length < 6) {
-      return res.status(400).json({
-        success: false,
-        message: "New password must be at least 6 characters long",
-      });
-    }
-
-    const normalizedEmail = email.toLowerCase().trim();
-
-    // 🔒 SECURITY RESTRICTION: Admin password CANNOT be changed via public forgot password
-    const adminEmailEnv = (process.env.ADMIN_EMAIL || "").toLowerCase().trim();
-    if (adminEmailEnv && normalizedEmail === adminEmailEnv) {
-      return res.status(403).json({
-        success: false,
-        message: "Security Restriction: Administrator password cannot be reset via public forgot password. Please update server environment variables directly.",
-      });
-    }
-
-    const user = await UserModel.findOne({ email: normalizedEmail });
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "No registered account found with this email",
-      });
-    }
-
-    // 🔒 SECURITY RESTRICTION: Database user with admin role
-    if (user.role === "admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Security Restriction: Administrator accounts cannot be reset via forgot password.",
-      });
-    }
-
-    // Hash the new password with bcrypt
-    const hashedPassword = await bcrypt.hash(finalPassword, 10);
-    user.password = hashedPassword;
-    if (user.authProvider === "google") {
-      user.authProvider = "manual";
-    }
-    await user.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Password reset successfully! You can now log in with your new password.",
-    });
+    return res.status(200).json({ success: true, message: genericMessage });
   } catch (error) {
-    console.error("Forgot Password Error:", error);
-    res.status(500).json({
-      success: false,
-      message: "Failed to reset password. Please try again.",
-    });
+    console.error("Password reset request error:", error.message);
+    return res.status(500).json({ success: false, message: "Unable to send password reset email." });
   }
+};
+
+export const resetPassword = async (req, res) => {
+  const token = String(req.body?.token || "");
+  const password = String(req.body?.password || "");
+
+  if (!token || password.length < 6) {
+    return res.status(400).json({ success: false, message: "A valid token and 6-character password are required." });
+  }
+
+  const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+  const resetRecord = await PasswordResetTokenModel.findOne({
+    tokenHash,
+    usedAt: null,
+    expiresAt: { $gt: new Date() },
+  });
+
+  if (!resetRecord) {
+    return res.status(400).json({ success: false, message: "Reset link is invalid or expired." });
+  }
+
+  const user = await UserModel.findById(resetRecord.userId);
+  if (!user || user.role === "admin" || user.status === "banned") {
+    return res.status(400).json({ success: false, message: "Reset link is invalid." });
+  }
+
+  user.password = await bcrypt.hash(password, 12);
+  if (user.authProvider === "google") user.authProvider = "manual";
+  await user.save();
+  resetRecord.usedAt = new Date();
+  await resetRecord.save();
+  await PasswordResetTokenModel.deleteMany({ userId: user._id });
+
+  return res.status(200).json({ success: true, message: "Password reset successfully." });
 };

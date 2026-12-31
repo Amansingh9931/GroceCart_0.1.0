@@ -1,19 +1,20 @@
 import express from "express";
-import { registerUser, loginUser, googleLogin, updateProfile, forgotPassword } from "../Controllers/userController.js";
+import { registerUser, loginUser, googleLogin, updateProfile, requestPasswordReset, resetPassword } from "../Controllers/userController.js";
 import Auth from "../Middleware/Auth.js";
+import { authLimiter, validateAuthPayload } from "../Middleware/security.js";
 const userRouter = express.Router();
 
 // Register user route
-userRouter.post("/signup", registerUser);
+userRouter.post("/signup", authLimiter, validateAuthPayload, registerUser);
 
 // Login user route
-userRouter.post("/signin", loginUser);
-userRouter.post("/login", loginUser);
-userRouter.post("/google-signin", googleLogin);
+userRouter.post("/signin", authLimiter, validateAuthPayload, loginUser);
+userRouter.post("/login", authLimiter, validateAuthPayload, loginUser);
+userRouter.post("/google-signin", authLimiter, googleLogin);
 
-// Forgot & reset password routes
-userRouter.post("/forgot-password", forgotPassword);
-userRouter.post("/reset-password", forgotPassword);
+// Password reset routes
+userRouter.post("/forgot-password", authLimiter, requestPasswordReset);
+userRouter.post("/reset-password", authLimiter, resetPassword);
 
 // pages
 userRouter.put("/profile", Auth, updateProfile);
