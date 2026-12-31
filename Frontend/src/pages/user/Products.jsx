@@ -1,8 +1,9 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Filter, ShoppingCart, SlidersHorizontal, Star } from "lucide-react";
 import { ShopContext } from "../../Context/ShopContext.jsx";
 import { SHOP_CATEGORIES } from "../../Config/shopCategories.js";
+import api from "../../Api/axios.js";
 
 const PAGE_SIZE = 24;
 const fallbackImage = "https://placehold.co/420x320/f1f5f9/64748b?text=Product";
@@ -71,25 +72,27 @@ export default function Products() {
   } = useContext(ShopContext);
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState("featured");
+  const [serverProducts, setServerProducts] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const selectedCategory = searchParams.get("category") || "";
   const categoryName = SHOP_CATEGORIES.find((category) => category.value === selectedCategory)?.label || titleCase(selectedCategory || "All Products");
   // Keep every category visible even while the catalogue is loading or a
   // category currently has no matching products.
   const categories = SHOP_CATEGORIES;
-  const filteredProducts = useMemo(() => {
-    const list = products.filter((product) => {
-      const inCategory = !selectedCategory || product.category?.toLowerCase() === selectedCategory;
-      return inCategory && matchesSearch(product, search);
+  useEffect(() => {
+    api.get("/api/products/search", {
+      params: { q: search, category: selectedCategory, sortBy, page, limit: PAGE_SIZE },
+    }).then(({ data }) => {
+      setServerProducts(data.products || []);
+      setPagination(data.pagination || { page, pages: 1, total: data.products?.length || 0 });
+    }).catch(() => {
+      setServerProducts(products);
     });
+  }, [search, selectedCategory, sortBy, page, products]);
 
-    if (sortBy === "price-low") return list.sort((a, b) => a.price - b.price);
-    if (sortBy === "price-high") return list.sort((a, b) => b.price - a.price);
-    if (sortBy === "name") return list.sort((a, b) => a.name.localeCompare(b.name));
-    return list;
-  }, [products, selectedCategory, search, sortBy]);
-
-  const pages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
-  const visibleProducts = filteredProducts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const filteredProducts = serverProducts;
+  const pages = pagination.pages;
+  const visibleProducts = filteredProducts;
 
   const selectCategory = (category) => {
     setPage(1);

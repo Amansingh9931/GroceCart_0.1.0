@@ -222,5 +222,55 @@ const listAllProducts = async (req, res) => {
   }
 };
 
+const normalizeSearchTerm = (value = "") =>
+  String(value).toLowerCase().trim().replace(/[^a-z0-9]+/g, " ").trim();
 
-export { addProduct, editProduct, deleteProduct, singleProduct, listProduct, listAllProducts };
+const buildSearchQuery = (query) => {
+  const terms = normalizeSearchTerm(query).split(/\s+/).filter(Boolean);
+  if (!terms.length) return {};
+  return {
+    $or: [
+      { name: { $regex: terms.join("|"), $options: "i" } },
+      { description: { $regex: terms.join("|"), $options: "i" } },
+      { category: { $regex: terms.join("|"), $options: "i" } },
+      { subCategory: { $regex: terms.join("|"), $options: "i" } },
+      { searchKeywords: { $in: terms } },
+    ],
+  };
+};
+
+const searchProducts = async (req, res) => {
+  try {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
+    const category = String(req.query.category || "").trim();
+    const sortBy = String(req.query.sortBy || "featured");
+    const query = buildSearchQuery(req.query.q);
+    if (category) query.category = new RegExp(`^${category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+
+    const sort = sortBy === "price-low"
+      ? { price: 1 }
+      : sortBy === "price-high"
+        ? { price: -1 }
+        : sortBy === "name"
+          ? { name: 1 }
+          : { createdAt: -1 };
+
+    const [products, total] = await Promise.all([
+      productModel.find(query).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
+      productModel.countDocuments(query),
+    ]);
+    res.json({
+      success: true,
+      products,
+      pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+      mode: "keyword",
+    });
+  } catch (error) {
+    console.error("Product search error:", error);
+    res.status(500).json({ success: false, message: "Search failed" });
+  }
+};
+
+
+export { addProduct, editProduct, deleteProduct, singleProduct, listProduct, listAllProducts, searchProducts };

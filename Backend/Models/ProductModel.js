@@ -53,6 +53,11 @@ const productSchema = new mongoose.Schema(
       required: true,
       default: 0,
     },
+    searchKeywords: {
+      type: [String],
+      default: [],
+      index: true,
+    },
   },
   { timestamps: true }
 );

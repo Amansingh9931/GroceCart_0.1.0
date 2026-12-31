@@ -93,7 +93,7 @@ const ShopCartProvider = ({ children }) => {
     try {
       setProductsLoading(true);
       setProductsError("");
-      const res = await api.get("/api/products/list");
+      const res = await api.get("/api/products/search", { params: { page: 1, limit: 24 } });
       if (res.data?.success) {
         setProducts(res.data.products || []);
       } else {
