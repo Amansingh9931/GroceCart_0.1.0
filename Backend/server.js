@@ -13,6 +13,7 @@ import orderRouter from "./Route/user/OrderRoute.js";
 import addressRouter from "./Route/user/AddressRoute.js";
 import deliveryRouter from "./Route/delivery/DeliveryRoute.js";
 import shoppingAssistantRouter from "./Route/user/ShoppingAssistantRoute.js";
+import storeRouter from "./Route/store/StoreRoute.js";
 import { initializeCache } from "./Services/cacheService.js";
 import { ensureAdminUser } from "./Services/adminBootstrap.js";
 
@@ -49,6 +50,7 @@ app.use("/api/order", orderRouter);
 app.use("/api/address", addressRouter);
 app.use("/api/delivery", deliveryRouter);
 app.use("/api/assistant", shoppingAssistantRouter);
+app.use("/api/store", storeRouter);
 
 
 //test route

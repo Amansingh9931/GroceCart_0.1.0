@@ -8,6 +8,7 @@
     "dev": "nodemon server.js",
     "import-catalog": "node scripts/import-catalog.js",
     "migrate-orders": "node scripts/migrate-orders-phase2.js",
+    "migrate-dark-store": "node scripts/migrate-dark-store.js",
     "test": "node --test test/**/*.test.js"
   },
   "keywords": [],

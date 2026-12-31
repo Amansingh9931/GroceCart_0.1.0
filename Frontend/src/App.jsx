@@ -36,6 +36,8 @@ const AvailableOrders = lazy(() => import("./pages/delivery/AvailableOrders.jsx"
 const ActiveDelivery = lazy(() => import("./pages/delivery/ActiveDelivery.jsx"));
 const DeliveryHistory = lazy(() => import("./pages/delivery/DeliveryHistory.jsx"));
 const Earnings = lazy(() => import("./pages/delivery/Earnings.jsx"));
+const StoreManagerDashboard = lazy(() => import("./pages/store/StorePages.jsx").then((module) => ({ default: module.StoreManagerDashboard })));
+const PickerScreen = lazy(() => import("./pages/store/StorePages.jsx").then((module) => ({ default: module.PickerScreen })));
 
 function App() {
   const location = useLocation();
@@ -139,6 +141,9 @@ function App() {
           <Route path="history" element={<DeliveryHistory />} />
           <Route path="earnings" element={<Earnings />} />
         </Route>
+
+        <Route path="/store-manager" element={<ProtectedRoute role="storeManager"><StoreManagerDashboard /></ProtectedRoute>} />
+        <Route path="/picker" element={<ProtectedRoute role="picker"><PickerScreen /></ProtectedRoute>} />
 
         <Route path="/unauthorized" element={<Unauthorized />} />
       </Routes>

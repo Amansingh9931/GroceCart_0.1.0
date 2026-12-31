@@ -3,6 +3,9 @@ import userModel from "../Models/UserModel.js";
 import AddressModel from "../Models/AddressModel.js";
 import productModel from "../Models/ProductModel.js";
 import mongoose from "mongoose";
+import StoreModel from "../Models/StoreModel.js";
+import InventoryModel from "../Models/InventoryModel.js";
+import StockMovementModel from "../Models/StockMovementModel.js";
 
 const copyAddress = (address) => ({
   firstName: address.firstName,
@@ -50,16 +53,29 @@ const placeOrder = async (req, res) => {
 
     let createdOrder;
     await session.withTransaction(async () => {
+      const store = await StoreModel.findOne({ active: true }).sort({ createdAt: 1 }).session(session);
+      if (!store) throw new Error("NO_ACTIVE_STORE");
       const orderItems = [];
       let subtotal = 0;
 
       for (const [productId, quantity] of requested) {
-        const product = await productModel.findOneAndUpdate(
-          { _id: productId, stock: { $gte: quantity } },
-          { $inc: { stock: -quantity } },
+        const product = await productModel.findById(productId).session(session);
+        if (!product) throw new Error("INSUFFICIENT_STOCK");
+        const inventory = await InventoryModel.findOneAndUpdate(
+          { storeId: store._id, productId, $expr: { $gte: [{ $subtract: ["$onHand", "$reserved"] }, quantity] } },
+          { $inc: { reserved: quantity } },
           { new: true, session }
         );
-        if (!product) throw new Error("INSUFFICIENT_STOCK");
+        if (!inventory) throw new Error("INSUFFICIENT_STOCK");
+        await productModel.findByIdAndUpdate(productId, { $inc: { stock: -quantity } }, { session });
+        await StockMovementModel.create([{
+          storeId: store._id,
+          productId,
+          type: "reserve",
+          quantity,
+          reason: "Order reservation",
+          createdBy: userId,
+        }], { session });
 
         const lineTotal = product.price * quantity;
         subtotal += lineTotal;
@@ -77,6 +93,7 @@ const placeOrder = async (req, res) => {
       const deliveryFee = subtotal >= 99 ? 0 : 10;
       const [order] = await orderModel.create([{
         userId,
+        storeId: store._id,
         items: orderItems,
         amount: subtotal + deliveryFee,
         subtotal,

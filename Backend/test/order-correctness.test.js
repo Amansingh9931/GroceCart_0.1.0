@@ -6,6 +6,8 @@ import ProductModel from "../Models/ProductModel.js";
 import AddressModel from "../Models/AddressModel.js";
 import UserModel from "../Models/UserModel.js";
 import OrderModel from "../Models/OrderModel.js";
+import StoreModel from "../Models/StoreModel.js";
+import InventoryModel from "../Models/InventoryModel.js";
 import { placeOrder } from "../Controllers/orderController.js";
 import { markDelivered } from "../Controllers/deliveryController.js";
 
@@ -42,6 +44,8 @@ test("concurrent checkout for the last unit creates only one order", async () =>
     AddressModel.deleteMany({}),
     UserModel.deleteMany({}),
     OrderModel.deleteMany({}),
+    StoreModel.deleteMany({}),
+    InventoryModel.deleteMany({}),
   ]);
 
   const user = await UserModel.create({
@@ -57,6 +61,17 @@ test("concurrent checkout for the last unit creates only one order", async () =>
     price: 25,
     imageUrl: ["test.jpg"],
     stock: 1,
+  });
+  const store = await StoreModel.create({
+    name: "Test Store",
+    code: "TEST",
+    address: "Test",
+  });
+  await InventoryModel.create({
+    storeId: store._id,
+    productId: product._id,
+    onHand: 1,
+    reserved: 0,
   });
   const address = await AddressModel.create({
     userId: user._id,

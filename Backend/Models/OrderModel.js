@@ -111,6 +111,23 @@ const orderSchema = new mongoose.Schema({
     type: Date,
     required: true,
   },
+  storeId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "store",
+    default: null,
+  },
+  pickerId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "user",
+    default: null,
+  },
+  missingItems: [{
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: "Product" },
+    quantity: { type: Number, min: 1 },
+    reason: { type: String, default: "" },
+  }],
+  packingStartedAt: { type: Date, default: null },
+  packedAt: { type: Date, default: null },
 }, { timestamps: true });
 
 const OrderModel =
