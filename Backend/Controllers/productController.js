@@ -91,18 +91,14 @@ const editProduct = async (req, res) => {
     }
 
     // upload new images if provided
-    if (req.files && Object.keys(req.files).length > 0) {
+    if (Array.isArray(req.files) && req.files.length > 0) {
       const newImages = [];
-
-      for (const key in req.files) {
-        for (const file of req.files[key]) {
-          const result = await cloudinary.uploader.upload(file.path, {
-            resource_type: "image",
-          });
-          newImages.push(result.secure_url);
-        }
+      for (const file of req.files) {
+        const result = await cloudinary.uploader.upload(file.path, {
+          resource_type: "image",
+        });
+        newImages.push(result.secure_url);
       }
-
       product.imageUrl = product.imageUrl.concat(newImages);
     }
 

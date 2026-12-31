@@ -1,4 +1,30 @@
-import mongoose, { mongo } from "mongoose";
+import mongoose from "mongoose";
+
+const orderStatusHistorySchema = new mongoose.Schema({
+  from: { type: String, default: null },
+  to: { type: String, required: true },
+  changedBy: { type: mongoose.Schema.Types.ObjectId, ref: "user", default: null },
+  reason: { type: String, default: "" },
+  changedAt: { type: Date, default: () => new Date() },
+}, { _id: false });
+
+const copiedAddressSchema = new mongoose.Schema({
+  firstName: { type: String, required: true },
+  lastName: { type: String, required: true },
+  email: { type: String, required: true },
+  phone: { type: String, required: true },
+  street: { type: String, required: true },
+  city: { type: String, required: true },
+  state: { type: String, required: true },
+  zipcode: { type: String, required: true },
+  country: { type: String, required: true },
+  mapDetails: {
+    latitude: { type: Number, required: true },
+    longitude: { type: Number, required: true },
+    landmark: { type: String, default: "" },
+    instructions: { type: String, default: "" },
+  },
+}, { _id: false });
 
 const orderSchema = new mongoose.Schema({
   userId: {
@@ -6,24 +32,46 @@ const orderSchema = new mongoose.Schema({
     ref: "user",
     required: true,
   },
-  items: {
-    type: Array,
-    required: true,
-  },
+  items: [{
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true },
+    name: { type: String, required: true },
+    imageUrl: { type: [String], default: [] },
+    quantity: { type: Number, required: true, min: 1 },
+    size: { type: String, default: "" },
+    unitPrice: { type: Number, required: true, min: 0 },
+    lineTotal: { type: Number, required: true, min: 0 },
+  }],
   amount: {
     type: Number,
     required: true,
+  },
+  subtotal: {
+    type: Number,
+    required: true,
+  },
+  deliveryFee: {
+    type: Number,
+    required: true,
+    default: 0,
   },
   addressId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "address",
     required: true,
   },
+  deliveryAddress: {
+    type: copiedAddressSchema,
+    required: true,
+  },
   status: {
     type: String,
     required: true,
-    default: "Pending",
-    enum: ["Pending", "Accepted", "Out for Delivery", "Delivered", "Cancelled"],
+    default: "Placed",
+    enum: ["Placed", "Confirmed", "Picking", "Packed", "Assigned", "Out for Delivery", "Delivered", "Cancelled"],
+  },
+  statusHistory: {
+    type: [orderStatusHistorySchema],
+    default: [],
   },
   paymentMethod: {
     type: String,
@@ -54,6 +102,10 @@ const orderSchema = new mongoose.Schema({
   commission: {
     type: Number,
     default: 0,
+  },
+  commissionPaid: {
+    type: Boolean,
+    default: false,
   },
   date: {
     type: Date,

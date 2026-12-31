@@ -6,7 +6,10 @@ import OrderModel from "./Models/OrderModel.js";
 let io;
 
 export const emitOrderStatusUpdate = (orderId, status) => {
-  if (!io) throw new Error("Socket server has not been initialized");
+  if (!io) {
+    console.warn("Socket server has not been initialized; status update was not emitted");
+    return;
+  }
   io.to(orderId.toString()).emit("orderStatusUpdate", {
     orderId: orderId.toString(),
     status,

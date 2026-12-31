@@ -2,58 +2,107 @@ import orderModel from "../Models/OrderModel.js";
 import userModel from "../Models/UserModel.js";
 import AddressModel from "../Models/AddressModel.js";
 import productModel from "../Models/ProductModel.js";
+import mongoose from "mongoose";
+
+const copyAddress = (address) => ({
+  firstName: address.firstName,
+  lastName: address.lastName,
+  email: address.email,
+  phone: address.phone,
+  street: address.street,
+  city: address.city,
+  state: address.state,
+  zipcode: address.zipcode,
+  country: address.country,
+  mapDetails: {
+    latitude: address.mapDetails?.latitude,
+    longitude: address.mapDetails?.longitude,
+    landmark: address.mapDetails?.landmark || "",
+    instructions: address.mapDetails?.instructions || "",
+  },
+});
 
 //placing order using cod method
 const placeOrder = async (req, res) => {
+  const session = await mongoose.startSession();
   try {
     const userId = req.user.id;
-    const { items, amount, addressId } = req.body;
-
-    console.log("[PlaceOrder] Starting order creation:", { userId, addressId, itemCount: items?.length, amount });
-
-    // Verify address belongs to user
-    const address = await AddressModel.findOne({ _id: addressId, userId });
-    if (!address) {
-      console.log("[PlaceOrder] ❌ Address not found for user:", userId);
-      return res.status(404).json({ success: false, message: "Address not found" });
+    const { items, addressId, paymentMethod = "COD" } = req.body;
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, message: "At least one item is required" });
     }
 
-    console.log("[PlaceOrder] ✅ Address verified:", { addressId: address._id, city: address.city });
+    const address = await AddressModel.findOne({ _id: addressId, userId }).lean();
+    if (!address) return res.status(404).json({ success: false, message: "Address not found" });
+    if (!Number.isFinite(address.mapDetails?.latitude) || !Number.isFinite(address.mapDetails?.longitude)) {
+      return res.status(400).json({ success: false, message: "A map location is required for delivery" });
+    }
 
-    const orderData = {
-      userId,
-      items,
-      amount,
-      addressId,
-      status: "Pending",  // CRITICAL: Explicitly set for delivery system
-      paymentMethod: "COD",
-      payment: false,
-      deliveryAgentId: null,  // Ensure null for available orders
-      date: new Date(),
-    };
+    const requested = new Map();
+    for (const item of items) {
+      const productId = String(item.productId || item._id || item.id || "");
+      const quantity = Number(item.quantity);
+      if (!mongoose.isValidObjectId(productId) || !Number.isInteger(quantity) || quantity < 1) {
+        return res.status(400).json({ success: false, message: "Invalid order item" });
+      }
+      requested.set(productId, (requested.get(productId) || 0) + quantity);
+    }
 
-    const newOrder = new orderModel(orderData);
-    await newOrder.save();
+    let createdOrder;
+    await session.withTransaction(async () => {
+      const orderItems = [];
+      let subtotal = 0;
 
-    // Verify order was saved with correct fields
-    const savedOrder = await orderModel.findById(newOrder._id).populate("addressId");
+      for (const [productId, quantity] of requested) {
+        const product = await productModel.findOneAndUpdate(
+          { _id: productId, stock: { $gte: quantity } },
+          { $inc: { stock: -quantity } },
+          { new: true, session }
+        );
+        if (!product) throw new Error("INSUFFICIENT_STOCK");
 
-    console.log("[PlaceOrder] ✅ Order created successfully:", {
-      orderId: savedOrder._id,
-      userId: savedOrder.userId,
-      addressId: savedOrder.addressId?._id,
-      status: savedOrder.status,
-      deliveryAgentId: savedOrder.deliveryAgentId,
-      amount: savedOrder.amount,
-      hasAddress: !!savedOrder.addressId,
+        const lineTotal = product.price * quantity;
+        subtotal += lineTotal;
+        orderItems.push({
+          productId: product._id,
+          name: product.name,
+          imageUrl: product.imageUrl || [],
+          quantity,
+          size: product.quantity || "",
+          unitPrice: product.price,
+          lineTotal,
+        });
+      }
+
+      const deliveryFee = subtotal >= 99 ? 0 : 10;
+      const [order] = await orderModel.create([{
+        userId,
+        items: orderItems,
+        amount: subtotal + deliveryFee,
+        subtotal,
+        deliveryFee,
+        addressId,
+        deliveryAddress: copyAddress(address),
+        status: "Placed",
+        statusHistory: [{ from: null, to: "Placed", changedBy: userId, reason: "Order placed", changedAt: new Date() }],
+        paymentMethod,
+        payment: false,
+        date: new Date(),
+      }], { session });
+
+      await userModel.findByIdAndUpdate(userId, { cartData: {} }, { session });
+      createdOrder = order;
     });
 
-    await userModel.findByIdAndUpdate(userId, { cartData: {} });
-
-    res.json({ success: true, message: "Order Placed", orderId: newOrder._id });
+    res.status(201).json({ success: true, message: "Order placed", orderId: createdOrder._id });
   } catch (err) {
-    console.log("[PlaceOrder] ❌ Error:", err.message);
-    res.status(500).json({ success: false, message: err.message });
+    const insufficient = err.message === "INSUFFICIENT_STOCK";
+    res.status(insufficient ? 409 : 500).json({
+      success: false,
+      message: insufficient ? "One or more items are out of stock" : err.message,
+    });
+  } finally {
+    await session.endSession();
   }
 };
 
@@ -152,9 +201,14 @@ const userOrders = async (req, res) => {
 const updateStatus = async (req, res) => {
   try {
     const { orderId, status } = req.body;
-
-    await orderModel.findByIdAndUpdate(orderId, { status });
-    res.json({ success: true, message: "Status Updated" });
+    const order = await transitionOrder({
+      orderId,
+      to: status,
+      changedBy: req.user.id,
+      reason: "Admin status update",
+      actorRole: "admin",
+    });
+    res.json({ success: true, message: "Status updated", order });
   } catch (err) {
     console.log(err);
     res.json({ success: false, message: err.message });

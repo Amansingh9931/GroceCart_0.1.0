@@ -3,6 +3,8 @@ import userModel from "../Models/UserModel.js";
 import AddressModel from "../Models/AddressModel.js";
 import productModel from "../Models/ProductModel.js";
 import { emitOrderStatusUpdate } from "../socketServer.js";
+import mongoose from "mongoose";
+import { transitionOrder } from "../Services/orderStateService.js";
 
 // GET ALL AVAILABLE ORDERS (delivery pool)
 const getAvailableOrders = async (req, res) => {
@@ -14,7 +16,7 @@ const getAvailableOrders = async (req, res) => {
     // Get delivery agent's current active order
     const activeOrder = await orderModel.findOne({
       deliveryAgentId,
-      status: { $in: ["Accepted", "Out for Delivery"] },
+      status: { $in: ["Assigned", "Out for Delivery"] },
     });
 
     console.log("[Delivery] Agent active order:", activeOrder?._id || "none");
@@ -31,7 +33,7 @@ const getAvailableOrders = async (req, res) => {
 
     // Get all pending orders with address details and product images
     const orders = await orderModel
-      .find({ status: "Pending", deliveryAgentId: null })
+      .find({ status: "Packed", deliveryAgentId: null })
       .populate("addressId")  // Populate address details
       .populate("userId", "name email mobile")  // Populate user name
       .sort({ date: -1 });
@@ -94,7 +96,7 @@ const acceptOrder = async (req, res) => {
     // Check if agent already has active delivery
     const activeOrder = await orderModel.findOne({
       deliveryAgentId,
-      status: { $in: ["Accepted", "Out for Delivery"] },
+      status: { $in: ["Assigned", "Out for Delivery"] },
     });
 
     if (activeOrder) {
@@ -105,47 +107,51 @@ const acceptOrder = async (req, res) => {
       });
     }
 
-    // Get order and agent details
-    const order = await orderModel.findById(orderId);
-    const agent = await userModel.findById(deliveryAgentId);
+    const session = await mongoose.startSession();
+    let acceptedOrder;
+    try {
+      await session.withTransaction(async () => {
+        const agent = await userModel.findById(deliveryAgentId).session(session);
+        if (!agent || agent.status !== "active") throw new Error("Agent unavailable");
 
-    if (!order) {
-      console.log("[AcceptOrder] ❌ Order not found:", orderId);
-      return res.status(404).json({ success: false, message: "Order not found" });
-    }
+        const order = await orderModel.findOneAndUpdate(
+          { _id: orderId, status: "Packed", deliveryAgentId: null },
+          {
+            $set: {
+              deliveryAgentId,
+              deliveryAgentName: agent.name,
+              acceptedAt: new Date(),
+            },
+          },
+          { new: true, session }
+        );
+        if (!order) throw new Error("ORDER_UNAVAILABLE");
 
-    if (order.deliveryAgentId) {
-      console.log("[AcceptOrder] ❌ Order already taken:", { orderId, agentId: order.deliveryAgentId });
-      return res.status(400).json({
-        success: false,
-        message: "Order already accepted by another agent",
+        acceptedOrder = await transitionOrder({
+          orderId: order._id,
+          to: "Assigned",
+          changedBy: deliveryAgentId,
+          reason: "Delivery agent accepted",
+          actorRole: "deliveryBoy",
+          session,
+        });
       });
+    } finally {
+      await session.endSession();
     }
-
-    if (order.status !== "Pending") {
-      console.log("[AcceptOrder] ❌ Order not pending:", { orderId, status: order.status });
-      return res.status(400).json({
-        success: false,
-        message: "Order is no longer available",
-      });
-    }
-
-    // Update order
-    order.deliveryAgentId = deliveryAgentId;
-    order.deliveryAgentName = agent?.name || "Delivery Agent";
-    order.status = "Accepted";
-    order.acceptedAt = new Date();
-    await order.save();
-    emitOrderStatusUpdate(order._id, order.status);
+    emitOrderStatusUpdate(acceptedOrder._id, acceptedOrder.status);
 
     console.log("[AcceptOrder] ✅ Order accepted successfully:", { orderId, agentName: order.deliveryAgentName });
 
     res.json({
       success: true,
       message: "Order accepted successfully",
-      order: order._id,
+      order: acceptedOrder._id,
     });
   } catch (err) {
+    if (err.message === "ORDER_UNAVAILABLE") {
+      return res.status(409).json({ success: false, message: "Order is no longer available" });
+    }
     console.log("[AcceptOrder] ❌ Error:", err.message);
     res.status(500).json({ success: false, message: err.message });
   }
@@ -221,13 +227,17 @@ const markOutForDelivery = async (req, res) => {
 
     const order = await orderModel.findById(orderId);
 
-    if (!order || order.deliveryAgentId.toString() !== deliveryAgentId) {
+    if (!order || order.deliveryAgentId?.toString() !== deliveryAgentId) {
       return res.status(403).json({ success: false, message: "Unauthorized" });
     }
-
-    order.status = "Out for Delivery";
-    await order.save();
-    emitOrderStatusUpdate(order._id, order.status);
+    await transitionOrder({
+      orderId,
+      to: "Out for Delivery",
+      changedBy: deliveryAgentId,
+      reason: "Delivery started",
+      actorRole: "deliveryBoy",
+    });
+    emitOrderStatusUpdate(orderId, "Out for Delivery");
 
     res.json({
       success: true,
@@ -241,39 +251,82 @@ const markOutForDelivery = async (req, res) => {
 
 // MARK ORDER AS DELIVERED
 const markDelivered = async (req, res) => {
+  const session = await mongoose.startSession();
   try {
     const { orderId } = req.body;
     const deliveryAgentId = req.user.id;
 
-    const order = await orderModel.findById(orderId);
+    let commission = 0;
+    let alreadyDelivered = false;
+    await session.withTransaction(async () => {
+      const order = await orderModel.findOne({
+        _id: orderId,
+        deliveryAgentId,
+        status: "Out for Delivery",
+      }).session(session);
 
-    if (!order || order.deliveryAgentId.toString() !== deliveryAgentId) {
-      return res.status(403).json({ success: false, message: "Unauthorized" });
-    }
+      if (!order) {
+        const existing = await orderModel.findOne({
+          _id: orderId,
+          deliveryAgentId,
+          status: "Delivered",
+          commissionPaid: true,
+        }).session(session);
+        if (existing) {
+          alreadyDelivered = true;
+          commission = existing.commission;
+          return;
+        }
+        throw new Error("UNAUTHORIZED_OR_INVALID");
+      }
 
-    // Calculate commission (5% of order amount)
-    const commission = (order.amount * 5) / 100;
+      commission = order.amount * 0.05;
+      const updatedOrder = await orderModel.findOneAndUpdate(
+        { _id: order._id, status: "Out for Delivery", commissionPaid: false },
+        {
+          $set: {
+            deliveredAt: new Date(),
+            commission,
+            commissionPaid: true,
+          },
+        },
+        { new: true, session }
+      );
+      if (!updatedOrder) throw new Error("DELIVERY_ALREADY_PROCESSED");
 
-    order.status = "Delivered";
-    order.deliveredAt = new Date();
-    order.commission = commission;
-    await order.save();
+      await transitionOrder({
+        orderId: order._id,
+        to: "Delivered",
+        changedBy: deliveryAgentId,
+        reason: "Delivery completed",
+        actorRole: "deliveryBoy",
+        session,
+      });
+
+      await userModel.findByIdAndUpdate(
+        deliveryAgentId,
+        { $inc: { totalEarnings: commission, totalDeliveries: 1 } },
+        { session }
+      );
+    });
+
+    const order = await orderModel.findById(orderId).select("_id status").lean();
     emitOrderStatusUpdate(order._id, order.status);
-
-    // Add earnings to delivery agent
-    const agent = await userModel.findById(deliveryAgentId);
-    agent.totalEarnings = (agent.totalEarnings || 0) + commission;
-    agent.totalDeliveries = (agent.totalDeliveries || 0) + 1;
-    await agent.save();
 
     res.json({
       success: true,
-      message: "Order delivered successfully",
+      message: alreadyDelivered ? "Order was already delivered" : "Order delivered successfully",
       commission,
+      alreadyDelivered,
     });
   } catch (err) {
+    if (err.message === "UNAUTHORIZED_OR_INVALID") {
+      return res.status(403).json({ success: false, message: "Unauthorized" });
+    }
     console.log(err);
     res.status(500).json({ success: false, message: err.message });
+  } finally {
+    await session.endSession();
   }
 };
 
@@ -369,16 +422,16 @@ const rejectOrder = async (req, res) => {
       return res.status(403).json({ success: false, message: "Unauthorized" });
     }
 
-    if (order.status !== "Accepted") {
+    if (order.status !== "Assigned") {
       return res.status(400).json({
         success: false,
-        message: "Can only reject accepted orders",
+        message: "Can only reject assigned orders",
       });
     }
 
     order.deliveryAgentId = null;
     order.deliveryAgentName = null;
-    order.status = "Pending";
+    order.status = "Packed";
     order.acceptedAt = null;
     await order.save();
 
