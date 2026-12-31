@@ -57,6 +57,11 @@ const addressSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isTemporary: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     // MAP & LOCATION DETAILS
     mapDetails: {
       latitude: {
