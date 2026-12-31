@@ -30,7 +30,6 @@ services:
       - ./Backend/.env
     environment:
       PORT: 8000
-      MONGODB_URL: mongodb://mongodb:27017/grocecart
       REDIS_URL: redis://redis:6379
       CORS_ORIGIN: http://localhost,http://localhost:5173
     depends_on:
@@ -45,6 +44,7 @@ services:
       args:
         VITE_BACKEND_URL: ""
         VITE_GEOAPIFY_KEY: ${VITE_GEOAPIFY_KEY:-}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
     depends_on:
       - backend
