@@ -51,6 +51,10 @@ export default function PlaceOrder() {
   const [locationLoading, setLocationLoading] = useState(false);
   const [activePaymentTab, setActivePaymentTab] = useState("cod"); // "wallets", "cards", "netbanking", "upi", "cod", "paylater"
   const [showAddressEdit, setShowAddressEdit] = useState(false);
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [addressMode, setAddressMode] = useState("new");
+  const [addressDirty, setAddressDirty] = useState(false);
 
   // Payment form states
   const [upiId, setUpiId] = useState("");
@@ -81,32 +85,73 @@ export default function PlaceOrder() {
     },
   });
 
-  // Prefill user information
   useEffect(() => {
-    if (user) {
-      const parts = user.name?.split(" ") || [];
-      const userStreet = user.address || "";
-      setFormData((prev) => ({
-        ...prev,
-        firstName: parts[0] || "",
-        lastName: parts.slice(1).join(" ") || "",
-        email: user.email || "",
-        phone: user.mobile || "",
-        street: userStreet,
-        city: user.city || "Bangalore",
-        state: user.state || "Karnataka",
-        zipcode: user.zipcode || "560001",
-        country: user.country || "India",
-      }));
+    if (!user) return;
 
-      // If user has address prefilled, collapse edit mode by default
-      if (userStreet) {
-        setShowAddressEdit(false);
-      } else {
+    let cancelled = false;
+    const loadAddresses = async () => {
+      try {
+        const { data } = await axios.get(`${backend_URL}/api/address/all`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (cancelled) return;
+
+        const addresses = data.addresses || [];
+        setSavedAddresses(addresses);
+        const defaultAddress = addresses.find((address) => address.isDefault) || addresses[0];
+
+        if (defaultAddress) {
+          setSelectedAddressId(defaultAddress._id);
+          setAddressMode("saved");
+          setFormData({
+            firstName: defaultAddress.firstName || "",
+            lastName: defaultAddress.lastName || "",
+            email: defaultAddress.email || user.email || "",
+            phone: defaultAddress.phone || user.mobile || "",
+            street: defaultAddress.street || "",
+            city: defaultAddress.city || "",
+            state: defaultAddress.state || "",
+            zipcode: defaultAddress.zipcode || "",
+            country: defaultAddress.country || "India",
+            mapDetails: defaultAddress.mapDetails || {
+              latitude: 12.9716,
+              longitude: 77.5946,
+              landmark: "",
+              instructions: "",
+            },
+          });
+          setAddressDirty(false);
+          setShowAddressEdit(false);
+        } else {
+          const parts = user.name?.split(" ") || [];
+          setFormData((previous) => ({
+            ...previous,
+            firstName: parts[0] || "",
+            lastName: parts.slice(1).join(" ") || "",
+            email: user.email || "",
+            phone: user.mobile || "",
+            street: user.address || "",
+            city: user.city || "Bangalore",
+            state: user.state || "Karnataka",
+            zipcode: user.zipcode || "560001",
+            country: user.country || "India",
+          }));
+          setAddressMode("new");
+          setShowAddressEdit(true);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        console.error("Address load error:", error);
+        setAddressMode("new");
         setShowAddressEdit(true);
       }
-    }
-  }, [user]);
+    };
+
+    loadAddresses();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, token, backend_URL]);
 
   // Live Location detector
   // Live Location detector with automatic reverse geocoding
@@ -190,11 +235,14 @@ export default function PlaceOrder() {
     }));
   };
 
-  const onChangeHandler = (e) =>
+  const onChangeHandler = (e) => {
+    setAddressDirty(true);
     setFormData((p) => ({ ...p, [e.target.name]: e.target.value }));
+  };
 
   const onMapDetailsChange = (e) => {
     const { name, value } = e.target;
+    setAddressDirty(true);
     setFormData((p) => ({
       ...p,
       mapDetails: { ...p.mapDetails, [name]: value },
@@ -226,6 +274,82 @@ export default function PlaceOrder() {
   const isFreeDelivery = subtotal >= 99;
   const currentDeliveryFee = subtotal === 0 ? 0 : isFreeDelivery ? 0 : (delivery_fee || 10);
   const totalAmount = subtotal + currentDeliveryFee;
+
+  const chooseSavedAddress = (address) => {
+    setSelectedAddressId(address._id);
+    setAddressMode("saved");
+    setAddressDirty(false);
+    setFormData({
+      firstName: address.firstName || "",
+      lastName: address.lastName || "",
+      email: address.email || user?.email || "",
+      phone: address.phone || user?.mobile || "",
+      street: address.street || "",
+      city: address.city || "",
+      state: address.state || "",
+      zipcode: address.zipcode || "",
+      country: address.country || "India",
+      mapDetails: address.mapDetails || {
+        latitude: 12.9716,
+        longitude: 77.5946,
+        landmark: "",
+        instructions: "",
+      },
+    });
+    setShowAddressEdit(false);
+  };
+
+  const startNewAddress = () => {
+    const parts = user?.name?.split(" ") || [];
+    setSelectedAddressId("");
+    setAddressMode("new");
+    setAddressDirty(true);
+    setFormData((previous) => ({
+      ...previous,
+      firstName: parts[0] || "",
+      lastName: parts.slice(1).join(" ") || "",
+      email: user?.email || "",
+      phone: user?.mobile || "",
+      street: "",
+      city: "",
+      state: "",
+      zipcode: "",
+      country: "India",
+      mapDetails: {
+        latitude: 12.9716,
+        longitude: 77.5946,
+        landmark: "",
+        instructions: "",
+      },
+    }));
+    setShowAddressEdit(true);
+  };
+
+  const startTemporaryAddress = () => {
+    const parts = user?.name?.split(" ") || [];
+    setSelectedAddressId("");
+    setAddressMode("temporary");
+    setAddressDirty(true);
+    setFormData((previous) => ({
+      ...previous,
+      firstName: parts[0] || "",
+      lastName: parts.slice(1).join(" ") || "",
+      email: user?.email || "",
+      phone: user?.mobile || "",
+      street: "",
+      city: "",
+      state: "",
+      zipcode: "",
+      country: "India",
+      mapDetails: {
+        latitude: 12.9716,
+        longitude: 77.5946,
+        landmark: "",
+        instructions: "",
+      },
+    }));
+    setShowAddressEdit(true);
+  };
 
   // Handle Order Placement
   const handlePlaceOrder = async (e) => {
@@ -275,14 +399,31 @@ export default function PlaceOrder() {
     setPlacing(true);
 
     try {
-      // 1. Save / Update Address
-      const addressRes = await axios.post(
-        `${backend_URL}/api/address/add`,
-        formData,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      let addressId = selectedAddressId;
 
-      const addressId = addressRes.data.address?._id || addressRes.data.address?.id;
+      if (addressMode === "saved" && selectedAddressId) {
+        if (addressDirty) {
+          const addressRes = await axios.put(
+            `${backend_URL}/api/address/${selectedAddressId}`,
+            formData,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          addressId = addressRes.data.address?._id || selectedAddressId;
+        }
+      } else {
+        const addressRes = await axios.post(
+          `${backend_URL}/api/address/add`,
+          {
+            ...formData,
+            isDefault: addressMode === "new",
+            isTemporary: addressMode === "temporary",
+          },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        addressId = addressRes.data.address?._id || addressRes.data.address?.id;
+      }
+
+      if (!addressId) throw new Error("Could not select a delivery address");
 
       // 2. Place Order in Backend
       await axios.post(
@@ -665,6 +806,57 @@ export default function PlaceOrder() {
               {/* Expandable Address Form & Interactive Pinpoint Map */}
               {showAddressEdit && (
                 <div className="mt-4 space-y-3 pt-2 animate-in fade-in duration-200">
+                  {savedAddresses.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Saved addresses</p>
+                      {savedAddresses.map((address) => (
+                        <button
+                          key={address._id}
+                          type="button"
+                          onClick={() => chooseSavedAddress(address)}
+                          className={`w-full rounded-xl border p-2.5 text-left text-xs transition ${
+                            addressMode === "saved" && selectedAddressId === address._id
+                              ? "border-emerald-500 bg-emerald-50"
+                              : "border-slate-200 hover:border-emerald-300"
+                          }`}
+                        >
+                          <span className="font-bold text-slate-800">
+                            {address.firstName} {address.lastName}
+                            {address.isDefault ? " · Default" : ""}
+                          </span>
+                          <span className="block text-slate-500">
+                            {address.street}, {address.city}, {address.state} - {address.zipcode}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={startNewAddress}
+                      className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                        addressMode === "new"
+                          ? "border-emerald-500 bg-emerald-50 text-emerald-700"
+                          : "border-slate-200 text-slate-600"
+                      }`}
+                    >
+                      Add New Address
+                    </button>
+                    <button
+                      type="button"
+                      onClick={startTemporaryAddress}
+                      className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+                        addressMode === "temporary"
+                          ? "border-emerald-500 bg-emerald-50 text-emerald-700"
+                          : "border-slate-200 text-slate-600"
+                      }`}
+                    >
+                      Deliver to Someone Else
+                    </button>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2.5">
                     <input
                       name="firstName"
