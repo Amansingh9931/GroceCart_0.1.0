@@ -5,7 +5,7 @@ import UserModel from "../Models/UserModel.js";
 const addAddress = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { firstName, lastName, email, phone, street, city, state, zipcode, country, isDefault, mapDetails } = req.body;
+    const { firstName, lastName, email, phone, street, city, state, zipcode, country, isDefault, isTemporary, mapDetails } = req.body;
 
     // Validate required fields
     if (!firstName || !lastName || !email || !phone || !street || !city || !state || !zipcode || !country) {
@@ -13,8 +13,11 @@ const addAddress = async (req, res) => {
     }
 
     // If this is set as default, remove default from other addresses
-    if (isDefault) {
-      await AddressModel.updateMany({ userId }, { isDefault: false });
+    const temporary = Boolean(isTemporary);
+    const existingSavedAddress = await AddressModel.exists({ userId, isTemporary: { $ne: true } });
+
+    if (isDefault && !temporary) {
+      await AddressModel.updateMany({ userId, isTemporary: { $ne: true } }, { isDefault: false });
     }
 
     const newAddress = new AddressModel({
@@ -28,7 +31,8 @@ const addAddress = async (req, res) => {
       state,
       zipcode,
       country,
-      isDefault: isDefault || false,
+      isDefault: !temporary && (Boolean(isDefault) || !existingSavedAddress),
+      isTemporary: temporary,
       mapDetails: mapDetails || {
         latitude: null,
         longitude: null,
@@ -50,7 +54,7 @@ const getUserAddresses = async (req, res) => {
   try {
     const userId = req.user.id;
 
-    const addresses = await AddressModel.find({ userId }).sort({ isDefault: -1, createdAt: -1 });
+    const addresses = await AddressModel.find({ userId, isTemporary: { $ne: true } }).sort({ isDefault: -1, createdAt: -1 });
     return res.json({ success: true, addresses });
   } catch (err) {
     console.log(err);
@@ -63,7 +67,7 @@ const getDefaultAddress = async (req, res) => {
   try {
     const userId = req.user.id;
 
-    const address = await AddressModel.findOne({ userId, isDefault: true });
+    const address = await AddressModel.findOne({ userId, isDefault: true, isTemporary: { $ne: true } });
     if (!address) {
       return res.json({ success: true, address: null, message: "No default address" });
     }
