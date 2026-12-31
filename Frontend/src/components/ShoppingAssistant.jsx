@@ -12,7 +12,7 @@ const STARTER_MESSAGE = {
 const SUGGESTIONS = ["Quick breakfast ideas", "Find cooking essentials", "Show milk options"];
 
 export default function ShoppingAssistant() {
-  const { addToCart, currency = "₹" } = useContext(ShopContext);
+  const { addToCart, currency = "₹", cartDrawerOpen } = useContext(ShopContext);
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState([STARTER_MESSAGE]);
@@ -50,6 +50,8 @@ export default function ShoppingAssistant() {
     setOpen((value) => !value);
     window.setTimeout(() => inputRef.current?.focus(), 120);
   };
+
+  if (cartDrawerOpen) return null;
 
   return (
     <aside className="fixed bottom-5 right-5 z-[80]" aria-label="Shopping assistant">
