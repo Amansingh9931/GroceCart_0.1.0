@@ -508,28 +508,6 @@ export default function Navbar() {
                       type="button"
                       onClick={() => {
                         closeMenu();
-                        setActiveAccountModal("prescriptions");
-                      }}
-                      className="flex w-full items-center justify-between px-5 py-2 text-left hover:bg-slate-50 hover:text-emerald-700 transition"
-                    >
-                      <span>My Prescriptions</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeMenu();
-                        setActiveAccountModal("giftCards");
-                      }}
-                      className="flex w-full items-center justify-between px-5 py-2 text-left hover:bg-slate-50 hover:text-emerald-700 transition"
-                    >
-                      <span>E-Gift Cards</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeMenu();
                         setActiveAccountModal("faqs");
                       }}
                       className="flex w-full items-center justify-between px-5 py-2 text-left hover:bg-slate-50 hover:text-emerald-700 transition"

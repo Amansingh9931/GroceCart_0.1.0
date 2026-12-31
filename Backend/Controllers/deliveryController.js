@@ -5,6 +5,7 @@ import productModel from "../Models/ProductModel.js";
 import { emitOrderStatusUpdate } from "../socketServer.js";
 import mongoose from "mongoose";
 import { transitionOrder } from "../Services/orderStateService.js";
+import crypto from "crypto";
 
 // GET ALL AVAILABLE ORDERS (delivery pool)
 const getAvailableOrders = async (req, res) => {
@@ -253,7 +254,7 @@ const markOutForDelivery = async (req, res) => {
 const markDelivered = async (req, res) => {
   const session = await mongoose.startSession();
   try {
-    const { orderId } = req.body;
+    const { orderId, otp } = req.body;
     const deliveryAgentId = req.user.id;
 
     let commission = 0;
@@ -276,6 +277,15 @@ const markDelivered = async (req, res) => {
           alreadyDelivered = true;
           commission = existing.commission;
           return;
+        }
+        if (!order.deliveryOtpHash || !order.deliveryOtpExpiresAt || order.deliveryOtpExpiresAt < new Date()) {
+          throw new Error("OTP_REQUIRED");
+        }
+        const otpHash = crypto.createHash("sha256").update(String(otp || "")).digest("hex");
+        if (order.otpAttempts >= 5) throw new Error("OTP_LOCKED");
+        if (otpHash !== order.deliveryOtpHash) {
+          await orderModel.updateOne({ _id: order._id }, { $inc: { otpAttempts: 1 } }, { session });
+          throw new Error("INVALID_OTP");
         }
         throw new Error("UNAUTHORIZED_OR_INVALID");
       }
@@ -320,6 +330,15 @@ const markDelivered = async (req, res) => {
       alreadyDelivered,
     });
   } catch (err) {
+    if (err.message === "OTP_REQUIRED") {
+      return res.status(400).json({ success: false, message: "Delivery OTP is required" });
+    }
+    if (err.message === "INVALID_OTP") {
+      return res.status(400).json({ success: false, message: "Invalid delivery OTP" });
+    }
+    if (err.message === "OTP_LOCKED") {
+      return res.status(429).json({ success: false, message: "Too many OTP attempts" });
+    }
     if (err.message === "UNAUTHORIZED_OR_INVALID") {
       return res.status(403).json({ success: false, message: "Unauthorized" });
     }

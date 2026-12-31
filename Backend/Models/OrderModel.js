@@ -107,6 +107,30 @@ const orderSchema = new mongoose.Schema({
     type: Boolean,
     default: false,
   },
+  paymentProvider: { type: String, default: "COD" },
+  paymentStatus: {
+    type: String,
+    enum: ["Pending", "Paid", "Failed", "Refunded", "Partially Refunded"],
+    default: "Pending",
+  },
+  gatewayOrderId: { type: String, default: null, index: true },
+  gatewayPaymentId: { type: String, default: null, index: true },
+  gatewaySignature: { type: String, default: null },
+  webhookEventIds: { type: [String], default: [] },
+  refund: {
+    refundId: { type: String, default: null },
+    amount: { type: Number, default: 0 },
+    status: { type: String, default: null },
+  },
+  cancellation: {
+    reason: { type: String, default: "" },
+    cancelledAt: { type: Date, default: null },
+  },
+  deliveryOtpHash: { type: String, default: null },
+  deliveryOtpExpiresAt: { type: Date, default: null },
+  otpAttempts: { type: Number, default: 0 },
+  couponCode: { type: String, default: null },
+  discount: { type: Number, default: 0 },
   date: {
     type: Date,
     required: true,
@@ -125,9 +149,12 @@ const orderSchema = new mongoose.Schema({
     productId: { type: mongoose.Schema.Types.ObjectId, ref: "Product" },
     quantity: { type: Number, min: 1 },
     reason: { type: String, default: "" },
+    resolution: { type: String, enum: ["pending", "substitute", "refund"], default: "pending" },
+    resolvedAt: { type: Date, default: null },
   }],
   packingStartedAt: { type: Date, default: null },
   packedAt: { type: Date, default: null },
+  reservationReleased: { type: Boolean, default: false },
 }, { timestamps: true });
 
 const OrderModel =

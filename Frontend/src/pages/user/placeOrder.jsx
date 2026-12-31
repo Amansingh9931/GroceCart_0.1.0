@@ -426,7 +426,7 @@ export default function PlaceOrder() {
       if (!addressId) throw new Error("Could not select a delivery address");
 
       // 2. Place Order in Backend
-      await axios.post(
+      const orderRes = await axios.post(
         `${backend_URL}/api/order/place`,
         {
           addressId,
@@ -436,6 +436,41 @@ export default function PlaceOrder() {
         },
         { headers: { Authorization: `Bearer ${token}` } }
       );
+
+      if (activePaymentTab !== "cod") {
+        const { data: gateway } = await axios.post(
+          `${backend_URL}/api/order/${orderRes.data.orderId}/razorpay`,
+          {},
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        await new Promise((resolve, reject) => {
+          if (window.Razorpay) return resolve();
+          const script = document.createElement("script");
+          script.src = "https://checkout.razorpay.com/v1/checkout.js";
+          script.onload = resolve;
+          script.onerror = reject;
+          document.body.appendChild(script);
+        });
+        await new Promise((resolve, reject) => {
+          const checkout = new window.Razorpay({
+            key: gateway.keyId,
+            amount: gateway.amount,
+            order_id: gateway.gatewayOrderId,
+            handler: async (response) => {
+              try {
+                await axios.post(`${backend_URL}/api/order/razorpay/verify`, response, {
+                  headers: { Authorization: `Bearer ${token}` },
+                });
+                resolve();
+              } catch (error) {
+                reject(error);
+              }
+            },
+            modal: { ondismiss: reject },
+          });
+          checkout.open();
+        });
+      }
 
       toast.success("Order placed successfully! Delivery partner assigned 🚀");
       setCartItems({});

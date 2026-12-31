@@ -38,7 +38,11 @@ app.use(cors({
   origin: corsOrigins,
   credentials: true,
 }));
-app.use(express.json());
+app.use(express.json({
+  verify: (req, res, buf) => {
+    if (req.originalUrl === "/api/order/razorpay/webhook") req.rawBody = buf;
+  },
+}));
 
 
 //routes

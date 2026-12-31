@@ -6,6 +6,12 @@ import mongoose from "mongoose";
 import StoreModel from "../Models/StoreModel.js";
 import InventoryModel from "../Models/InventoryModel.js";
 import StockMovementModel from "../Models/StockMovementModel.js";
+import CouponModel from "../Models/CouponModel.js";
+import NotificationModel from "../Models/NotificationModel.js";
+import crypto from "crypto";
+import Razorpay from "razorpay";
+import { releaseOrderReservations } from "../Services/reservationService.js";
+import { sendDeliveryOtpEmail } from "../Services/emailService.js";
 
 const copyAddress = (address) => ({
   firstName: address.firstName,
@@ -30,7 +36,7 @@ const placeOrder = async (req, res) => {
   const session = await mongoose.startSession();
   try {
     const userId = req.user.id;
-    const { items, addressId, paymentMethod = "COD" } = req.body;
+    const { items, addressId, paymentMethod = "COD", couponCode } = req.body;
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: "At least one item is required" });
     }
@@ -90,21 +96,53 @@ const placeOrder = async (req, res) => {
         });
       }
 
+      let discount = 0;
+      if (couponCode) {
+        const coupon = await CouponModel.findOne({
+          code: String(couponCode).toUpperCase(),
+          active: true,
+          expiresAt: { $gt: new Date() },
+          usedBy: { $ne: userId },
+          minSubtotal: { $lte: subtotal },
+        }).session(session);
+        if (!coupon) throw new Error("INVALID_COUPON");
+        discount = coupon.type === "fixed"
+          ? Math.min(coupon.value, subtotal)
+          : subtotal * coupon.value / 100;
+        if (coupon.maxDiscount) discount = Math.min(discount, coupon.maxDiscount);
+        await CouponModel.updateOne({ _id: coupon._id }, { $addToSet: { usedBy: userId } }, { session });
+      }
       const deliveryFee = subtotal >= 99 ? 0 : 10;
       const [order] = await orderModel.create([{
         userId,
         storeId: store._id,
         items: orderItems,
-        amount: subtotal + deliveryFee,
+        amount: Math.max(0, subtotal - discount) + deliveryFee,
         subtotal,
         deliveryFee,
+        discount,
+        couponCode: couponCode ? String(couponCode).toUpperCase() : null,
         addressId,
         deliveryAddress: copyAddress(address),
         status: "Placed",
         statusHistory: [{ from: null, to: "Placed", changedBy: userId, reason: "Order placed", changedAt: new Date() }],
         paymentMethod,
-        payment: false,
+        payment: paymentMethod === "COD" ? false : false,
+        paymentStatus: "Pending",
+        paymentProvider: paymentMethod === "COD" ? "COD" : "Razorpay",
         date: new Date(),
+      }], { session });
+      const otp = String(crypto.randomInt(100000, 1000000));
+      order.deliveryOtpHash = crypto.createHash("sha256").update(otp).digest("hex");
+      order.deliveryOtpExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      await order.save({ session });
+      await sendDeliveryOtpEmail({ to: address.email, otp });
+      await NotificationModel.create([{
+        userId,
+        type: "order",
+        title: "Order placed",
+        message: "Your order has been placed and is being processed.",
+        orderId: order._id,
       }], { session });
 
       await userModel.findByIdAndUpdate(userId, { cartData: {} }, { session });
@@ -120,6 +158,152 @@ const placeOrder = async (req, res) => {
     });
   } finally {
     await session.endSession();
+  }
+};
+
+const getRazorpay = () => {
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+    throw new Error("Razorpay is not configured");
+  }
+  return new Razorpay({
+    key_id: process.env.RAZORPAY_KEY_ID,
+    key_secret: process.env.RAZORPAY_KEY_SECRET,
+  });
+};
+
+export const createRazorpayOrder = async (req, res) => {
+  try {
+    const order = await orderModel.findOne({ _id: req.params.orderId, userId: req.user.id });
+    if (!order) return res.status(404).json({ success: false, message: "Order not found" });
+    if (order.paymentStatus !== "Pending") return res.status(409).json({ success: false, message: "Payment already processed" });
+    const gatewayOrder = await getRazorpay().orders.create({
+      amount: Math.round(order.amount * 100),
+      currency: "INR",
+      receipt: order._id.toString(),
+    });
+    order.gatewayOrderId = gatewayOrder.id;
+    await order.save();
+    res.json({ success: true, gatewayOrderId: gatewayOrder.id, keyId: process.env.RAZORPAY_KEY_ID, amount: gatewayOrder.amount });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const verifyRazorpayPayment = async (req, res) => {
+  try {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+    const expected = crypto.createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+      .digest("hex");
+    if (expected !== razorpay_signature) return res.status(400).json({ success: false, message: "Invalid payment signature" });
+
+    const order = await orderModel.findOneAndUpdate(
+      { gatewayOrderId: razorpay_order_id, paymentStatus: "Pending" },
+      {
+        $set: {
+          gatewayPaymentId: razorpay_payment_id,
+          gatewaySignature: razorpay_signature,
+          paymentStatus: "Paid",
+          payment: true,
+        },
+      },
+      { new: true }
+    );
+    if (!order) return res.status(409).json({ success: false, message: "Payment already processed" });
+    res.json({ success: true, orderId: order._id });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const razorpayWebhook = async (req, res) => {
+  const signature = req.headers["x-razorpay-signature"];
+  const rawBody = req.rawBody;
+  const expected = crypto.createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET)
+    .update(rawBody)
+    .digest("hex");
+  if (signature !== expected) return res.status(400).json({ success: false, message: "Invalid webhook signature" });
+
+  const event = JSON.parse(rawBody.toString());
+  const eventId = event.payload?.payment?.entity?.id || event.event;
+  const orderId = event.payload?.payment?.entity?.notes?.orderId;
+  if (!orderId) return res.status(200).json({ success: true });
+  const order = await orderModel.findById(orderId);
+  if (!order || order.webhookEventIds.includes(eventId)) return res.status(200).json({ success: true });
+  order.webhookEventIds.push(eventId);
+  if (event.event === "payment.failed") {
+    order.paymentStatus = "Failed";
+    order.cancellation = {
+      reason: "Payment failed",
+      cancelledAt: new Date(),
+    };
+  }
+  if (event.event === "payment.captured") {
+    order.paymentStatus = "Paid";
+    order.payment = true;
+  }
+  await order.save();
+  if (event.event === "payment.failed" && order.status !== "Cancelled") {
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await releaseOrderReservations({
+          orderId: order._id,
+          changedBy: null,
+          reason: "Payment failed",
+          session,
+        });
+      });
+    } finally {
+      await session.endSession();
+    }
+  }
+  res.status(200).json({ success: true });
+};
+
+export const cancelOrder = async (req, res) => {
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const order = await orderModel.findOne({ _id: req.params.orderId, userId: req.user.id }).session(session);
+      if (!order) throw new Error("ORDER_NOT_FOUND");
+      if (!["Placed", "Confirmed"].includes(order.status)) throw new Error("ORDER_NOT_CANCELLABLE");
+      await releaseOrderReservations({
+        orderId: order._id,
+        changedBy: req.user.id,
+        reason: req.body.reason || "Cancelled by customer",
+        session,
+      });
+      order.cancellation = { reason: req.body.reason || "Cancelled by customer", cancelledAt: new Date() };
+      await order.save({ session });
+    });
+    res.json({ success: true, message: "Order cancelled" });
+  } catch (error) {
+    const code = error.message === "ORDER_NOT_FOUND" ? 404 : error.message === "ORDER_NOT_CANCELLABLE" ? 409 : 500;
+    res.status(code).json({ success: false, message: error.message });
+  } finally {
+    await session.endSession();
+  }
+};
+
+export const refundOrder = async (req, res) => {
+  try {
+    const order = await orderModel.findById(req.params.orderId);
+    if (!order || order.paymentStatus !== "Paid" || order.refund?.refundId) {
+      return res.status(409).json({ success: false, message: "Order is not refundable" });
+    }
+    const amount = Math.round((req.body.amount || order.amount) * 100);
+    const refund = await getRazorpay().payments.refund(order.gatewayPaymentId, { amount });
+    order.refund = {
+      refundId: refund.id,
+      amount: refund.amount / 100,
+      status: refund.status,
+    };
+    order.paymentStatus = refund.status === "processed" ? "Refunded" : "Partially Refunded";
+    await order.save();
+    res.json({ success: true, refund: order.refund });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
   }
 };
 

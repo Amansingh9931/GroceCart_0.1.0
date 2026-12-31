@@ -41,6 +41,10 @@ export const transitionOrder = async ({
 
   const allowed = actorRole === "admin"
     ? ADMIN_TRANSITIONS[order.status] || []
+    : actorRole === "user"
+      ? ["Placed", "Confirmed"].includes(order.status) && to === "Cancelled"
+        ? ["Cancelled"]
+        : []
     : actorRole === "deliveryBoy"
       ? DELIVERY_TRANSITIONS[order.status] || []
       : [];

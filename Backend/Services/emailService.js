@@ -34,3 +34,14 @@ export const sendPasswordResetEmail = async ({ to, resetUrl }) => {
     text: `Reset your password using this link. It expires in 15 minutes:\n\n${resetUrl}\n\nIf you did not request this, ignore this email.`,
   });
 };
+
+export const sendDeliveryOtpEmail = async ({ to, otp }) => {
+  const mailTransporter = getTransporter();
+  if (!mailTransporter) return;
+  await mailTransporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to,
+    subject: "Your GroceCart delivery OTP",
+    text: `Your delivery OTP is ${otp}. It expires in 24 hours.`,
+  });
+};
