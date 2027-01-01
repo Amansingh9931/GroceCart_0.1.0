@@ -30,6 +30,18 @@ const ShopCartProvider = ({ children }) => {
     setCartItems(safeCart);
   }, []);
 
+  const sanitizeCartItems = useCallback((nextCart) => {
+    if (!nextCart || typeof nextCart !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(nextCart).filter(([productId, sizes]) =>
+        /^[a-f\d]{24}$/i.test(String(productId)) &&
+        sizes &&
+        typeof sizes === "object" &&
+        !Array.isArray(sizes)
+      )
+    );
+  }, []);
+
   // All cart writes go through this helper so rapid clicks never calculate from
   // a stale React render.
   const changeCart = (updater) => {
@@ -123,7 +135,7 @@ const ShopCartProvider = ({ children }) => {
       );
 
       if (response.data.success) {
-        replaceCartItems(response.data.cartData || {});
+        replaceCartItems(sanitizeCartItems(response.data.cartData));
         // mark initial server load complete so subsequent cart changes sync
         isInitialSync.current = false;
       }
@@ -140,7 +152,7 @@ const ShopCartProvider = ({ children }) => {
         toast.error(err.response?.data?.message || "Failed to load cart");
       }
     }
-  }, [replaceCartItems]);
+  }, [replaceCartItems, sanitizeCartItems]);
 
   // load products once
   useEffect(() => {
@@ -154,12 +166,12 @@ const ShopCartProvider = ({ children }) => {
         const stored =
           localStorage.getItem("cartItems") || localStorage.getItem("cart") || "{}";
         const parsed = JSON.parse(stored);
-        if (parsed && typeof parsed === "object") replaceCartItems(parsed);
+        if (parsed && typeof parsed === "object") replaceCartItems(sanitizeCartItems(parsed));
       } catch (err) {
         console.log("Error parsing stored cart:", err);
       }
     }
-  }, [token, replaceCartItems]);
+  }, [token, replaceCartItems, sanitizeCartItems]);
 
   // persist guest cart to localStorage when not logged in
   useEffect(() => {

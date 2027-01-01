@@ -59,20 +59,41 @@ const placeOrder = async (req, res) => {
 
     let createdOrder;
     await session.withTransaction(async () => {
-      const store = await StoreModel.findOne({ active: true }).sort({ createdAt: 1 }).session(session);
-      if (!store) throw new Error("NO_ACTIVE_STORE");
+      const store = await StoreModel.findOneAndUpdate(
+        { code: "DEFAULT" },
+        {
+          $setOnInsert: {
+            name: "Default Dark Store",
+            code: "DEFAULT",
+            address: "Default store",
+            active: true,
+          },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true, session }
+      );
       const orderItems = [];
       let subtotal = 0;
 
       for (const [productId, quantity] of requested) {
         const product = await productModel.findById(productId).session(session);
         if (!product) throw new Error("INSUFFICIENT_STOCK");
-        const inventory = await InventoryModel.findOneAndUpdate(
-          { storeId: store._id, productId, $expr: { $gte: [{ $subtract: ["$onHand", "$reserved"] }, quantity] } },
+        let inventory = await InventoryModel.findOne({ storeId: store._id, productId }).session(session);
+        if (!inventory) {
+          [inventory] = await InventoryModel.create([{
+            storeId: store._id,
+            productId,
+            onHand: Math.max(0, Number(product.stock || 0)),
+            reserved: 0,
+            reorderLevel: 0,
+            binLocation: "",
+          }], { session });
+        }
+        const reservedInventory = await InventoryModel.findOneAndUpdate(
+          { _id: inventory._id, $expr: { $gte: [{ $subtract: ["$onHand", "$reserved"] }, quantity] } },
           { $inc: { reserved: quantity } },
           { new: true, session }
         );
-        if (!inventory) throw new Error("INSUFFICIENT_STOCK");
+        if (!reservedInventory) throw new Error("INSUFFICIENT_STOCK");
         await productModel.findByIdAndUpdate(productId, { $inc: { stock: -quantity } }, { session });
         await StockMovementModel.create([{
           storeId: store._id,
