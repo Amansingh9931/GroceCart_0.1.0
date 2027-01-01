@@ -25,7 +25,12 @@ export default function CartDrawer() {
         Object.entries(sizes)
           .filter(([, quantity]) => quantity > 0)
           .map(([size, quantity]) => ({
-            product: products.find((item) => String(item._id) === String(productId)),
+            product: products.find((item) => String(item._id) === String(productId)) || {
+              _id: productId,
+              name: "Loading catalogue item...",
+              price: 0,
+              imageUrl: [],
+            },
             productId,
             size,
             quantity,
