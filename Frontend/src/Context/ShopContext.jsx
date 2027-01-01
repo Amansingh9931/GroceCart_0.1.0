@@ -30,6 +30,8 @@ const ShopCartProvider = ({ children }) => {
     setCartItems(safeCart);
   }, []);
 
+  const [productsLoadedForCart, setProductsLoadedForCart] = useState(false);
+
   const sanitizeCartItems = useCallback((nextCart) => {
     if (!nextCart || typeof nextCart !== "object") return {};
     return Object.fromEntries(
@@ -42,6 +44,29 @@ const ShopCartProvider = ({ children }) => {
     );
   }, []);
 
+  const canonicalizeCartItems = useCallback((nextCart) => {
+    const result = {};
+    for (const [rawId, sizes] of Object.entries(nextCart || {})) {
+      const id = String(rawId);
+      const matchingProduct = products.find((product) =>
+        String(product._id) === id ||
+        (product.catalogId && String(product.catalogId) === id)
+      );
+      if (!matchingProduct) continue;
+      const canonicalId = String(matchingProduct._id);
+      result[canonicalId] = { ...(result[canonicalId] || {}) };
+      for (const [size, quantity] of Object.entries(sizes || {})) {
+        result[canonicalId][size] = (Number(result[canonicalId][size]) || 0) + (Number(quantity) || 0);
+      }
+    }
+    return result;
+  }, [products]);
+
+  useEffect(() => {
+    if (!productsLoadedForCart) return;
+    replaceCartItems(canonicalizeCartItems(cartItemsRef.current));
+  }, [productsLoadedForCart, canonicalizeCartItems, replaceCartItems]);
+
   // All cart writes go through this helper so rapid clicks never calculate from
   // a stale React render.
   const changeCart = (updater) => {
@@ -52,10 +77,15 @@ const ShopCartProvider = ({ children }) => {
 
   const addToCart = (itemId, size = "standard", amount = 1) => {
     if (!itemId) return;
+    const matchingProduct = products.find((product) =>
+      String(product._id) === String(itemId) ||
+      (product.catalogId && String(product.catalogId) === String(itemId))
+    );
+    const canonicalId = matchingProduct ? String(matchingProduct._id) : String(itemId);
     const safeAmount = Math.max(1, Math.floor(Number(amount) || 1));
     changeCart((cartData) => {
-      if (!cartData[itemId]) cartData[itemId] = {};
-      cartData[itemId][size] = (Number(cartData[itemId][size]) || 0) + safeAmount;
+      if (!cartData[canonicalId]) cartData[canonicalId] = {};
+      cartData[canonicalId][size] = (Number(cartData[canonicalId][size]) || 0) + safeAmount;
       return cartData;
     });
   };
@@ -108,6 +138,7 @@ const ShopCartProvider = ({ children }) => {
       const res = await api.get("/api/products/search", { params: { page: 1, limit: 100 } });
       if (res.data?.success) {
         setProducts(res.data.products || []);
+        setProductsLoadedForCart(true);
       } else {
         setProductsError(res.data?.message || "Failed to load products");
       }
@@ -135,7 +166,7 @@ const ShopCartProvider = ({ children }) => {
       );
 
       if (response.data.success) {
-        replaceCartItems(sanitizeCartItems(response.data.cartData));
+        replaceCartItems(canonicalizeCartItems(sanitizeCartItems(response.data.cartData)));
         // mark initial server load complete so subsequent cart changes sync
         isInitialSync.current = false;
       }
@@ -152,7 +183,7 @@ const ShopCartProvider = ({ children }) => {
         toast.error(err.response?.data?.message || "Failed to load cart");
       }
     }
-  }, [replaceCartItems, sanitizeCartItems]);
+  }, [replaceCartItems, sanitizeCartItems, canonicalizeCartItems]);
 
   // load products once
   useEffect(() => {
@@ -166,12 +197,12 @@ const ShopCartProvider = ({ children }) => {
         const stored =
           localStorage.getItem("cartItems") || localStorage.getItem("cart") || "{}";
         const parsed = JSON.parse(stored);
-        if (parsed && typeof parsed === "object") replaceCartItems(sanitizeCartItems(parsed));
+        if (parsed && typeof parsed === "object") replaceCartItems(canonicalizeCartItems(sanitizeCartItems(parsed)));
       } catch (err) {
         console.log("Error parsing stored cart:", err);
       }
     }
-  }, [token, replaceCartItems, sanitizeCartItems]);
+  }, [token, replaceCartItems, sanitizeCartItems, canonicalizeCartItems]);
 
   // persist guest cart to localStorage when not logged in
   useEffect(() => {

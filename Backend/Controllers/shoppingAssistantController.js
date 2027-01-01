@@ -11,6 +11,7 @@ const normalize = (value = "") => value.toLowerCase().replace(/[^a-z0-9 ]/g, " "
 
 const toAssistantProduct = (product) => ({
   id: String(product._id),
+  catalogId: product.catalogId ? String(product.catalogId) : null,
   name: product.name,
   price: Number(product.price),
   category: product.category || "Grocery",
@@ -79,10 +80,12 @@ const verifySuggestions = async (recommendations) => {
       ...(catalogIds.length ? [{ catalogId: { $in: catalogIds } }] : []),
     ],
   }).lean();
-  const byId = new Map(products.map((product) => [String(product._id), product]));
   return recommendations
     .map((item) => {
-      const product = byId.get(item.id);
+      const product = products.find((candidate) =>
+        String(candidate._id) === String(item.id) ||
+        (candidate.catalogId && String(candidate.catalogId) === String(item.id))
+      );
       if (!product) return null;
       return toAssistantProduct(product);
     })
