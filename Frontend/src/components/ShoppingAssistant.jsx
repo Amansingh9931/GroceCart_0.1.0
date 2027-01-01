@@ -70,7 +70,7 @@ export default function ShoppingAssistant() {
                   {message.recommendations?.length > 0 && <div className="mt-3 space-y-2">{message.recommendations.map((product) => (
                     <div key={product.id} className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 p-2.5">
                       <div className="min-w-0"><p className="truncate text-xs font-bold text-slate-800">{product.name}</p><p className="mt-0.5 text-xs font-semibold text-emerald-700">{currency}{product.price}{product.quantity ? ` · ${product.quantity}` : ""}</p></div>
-                      <button type="button" onClick={() => addToCart(product.productId || product.id, "standard")} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"><ShoppingCart size={13} /> Add</button>
+                      <button type="button" onClick={() => addToCart(product.productId || product.id, "standard", 1, product)} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"><ShoppingCart size={13} /> Add</button>
                     </div>
                   ))}</div>}
                 </div>

@@ -3,7 +3,9 @@ import { X, Minus, Plus, Trash2, ShoppingBag, ShieldCheck, Zap, ArrowRight, Truc
 import { useNavigate } from "react-router-dom";
 import { ShopContext } from "../../Context/ShopContext.jsx";
 
-const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=200&q=80";
+const FALLBACK_IMAGE = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200"><rect width="200" height="200" rx="20" fill="#ecfdf5"/><g fill="#059669" font-family="Arial,sans-serif" text-anchor="middle"><text x="100" y="92" font-size="18" font-weight="700">GroceCart</text><text x="100" y="118" font-size="12">Image unavailable</text></g></svg>'
+);
 const FREE_DELIVERY_THRESHOLD = 99;
 
 export default function CartDrawer() {
@@ -162,6 +164,7 @@ export default function CartDrawer() {
                       src={product.imageUrl?.[0] || FALLBACK_IMAGE}
                       alt={product.name}
                       onError={(event) => {
+                        event.currentTarget.onerror = null;
                         event.currentTarget.src = FALLBACK_IMAGE;
                       }}
                       className="h-16 w-16 shrink-0 rounded-xl bg-slate-50 object-contain p-1 border border-slate-100"

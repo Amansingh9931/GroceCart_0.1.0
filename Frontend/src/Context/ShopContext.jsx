@@ -52,9 +52,9 @@ const ShopCartProvider = ({ children }) => {
     return nextCart;
   };
 
-  const addToCart = async (itemId, size = "standard", amount = 1) => {
+  const addToCart = async (itemId, size = "standard", amount = 1, productDetails = null) => {
     if (!itemId) return;
-    let matchingProduct = products.find((product) =>
+    let matchingProduct = productDetails || products.find((product) =>
       String(product._id) === String(itemId) ||
       (product.catalogId && String(product.catalogId) === String(itemId))
     );

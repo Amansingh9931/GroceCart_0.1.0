@@ -6,7 +6,9 @@ import { SHOP_CATEGORIES } from "../../Config/shopCategories.js";
 import api from "../../Api/axios.js";
 
 const PAGE_SIZE = 24;
-const fallbackImage = "https://placehold.co/420x320/f1f5f9/64748b?text=Product";
+const fallbackImage = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="320" viewBox="0 0 420 320"><rect width="420" height="320" rx="24" fill="#ecfdf5"/><g fill="#059669" font-family="Arial,sans-serif" text-anchor="middle"><text x="210" y="150" font-size="28" font-weight="700">GroceCart</text><text x="210" y="190" font-size="18">Product image unavailable</text></g></svg>'
+);
 const titleCase = (value) => value.replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 function ProductCard({ product, quantity, onAdd, onUpdate, onOpen }) {
