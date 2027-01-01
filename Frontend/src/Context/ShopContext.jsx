@@ -72,7 +72,11 @@ const ShopCartProvider = ({ children }) => {
         console.error("Unable to load cart product:", error);
       }
     }
-    const canonicalId = matchingProduct ? String(matchingProduct._id) : String(itemId);
+    if (!matchingProduct) {
+      toast.error("This product could not be loaded. Please try again.");
+      return;
+    }
+    const canonicalId = String(matchingProduct._id);
     const safeAmount = Math.max(1, Math.floor(Number(amount) || 1));
     changeCart((cartData) => {
       if (!cartData[canonicalId]) cartData[canonicalId] = {};

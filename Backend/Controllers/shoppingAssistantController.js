@@ -12,10 +12,13 @@ const normalize = (value = "") => value.toLowerCase().replace(/[^a-z0-9 ]/g, " "
 const toAssistantProduct = (product) => ({
   id: String(product._id),
   catalogId: product.catalogId ? String(product.catalogId) : null,
+  productId: String(product._id),
   name: product.name,
   price: Number(product.price),
   category: product.category || "Grocery",
   quantity: product.quantity || "",
+  imageUrl: product.imageUrl || [],
+  stock: Number(product.stock || 0),
   inStock: product.stock === undefined || Number(product.stock) > 0,
 });
 
