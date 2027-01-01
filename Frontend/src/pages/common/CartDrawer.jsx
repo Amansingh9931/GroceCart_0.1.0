@@ -45,7 +45,7 @@ export default function CartDrawer() {
   const count = getCartCount();
   const isFreeDelivery = total >= FREE_DELIVERY_THRESHOLD;
   const deliveryFee = total === 0 ? 0 : isFreeDelivery ? 0 : 10;
-  const grandTotal = total + deliveryFee;
+  const grandTotal = Math.round((total + deliveryFee + Number.EPSILON) * 100) / 100;
   const savings = Math.round(total * 0.22); // Estimated 22% average MRP savings
 
   const continueToCheckout = () => {

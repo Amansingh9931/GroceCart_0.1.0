@@ -85,7 +85,7 @@ const ShopCartProvider = ({ children }) => {
         if (qty > 0) totalAmount += itemInfo.price * qty;
       }
     }
-    return totalAmount;
+    return Math.round((totalAmount + Number.EPSILON) * 100) / 100;
   };
 
   // FETCH PRODUCT DATA

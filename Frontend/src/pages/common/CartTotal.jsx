@@ -7,7 +7,7 @@ const CartTotal = () => {
     useContext(ShopContext);
 
   const cartAmount = getCartAmount();
-  const finalTotal = cartAmount + delivery_fee;
+  const finalTotal = Math.round((cartAmount + delivery_fee + Number.EPSILON) * 100) / 100;
   const freeShippingLimit = 499;
 
   const [animatedSubtotal, setAnimatedSubtotal] = useState(0);
