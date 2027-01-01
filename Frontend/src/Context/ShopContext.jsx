@@ -40,11 +40,6 @@ const ShopCartProvider = ({ children }) => {
 
   const addToCart = (itemId, size = "standard", amount = 1) => {
     if (!itemId) return;
-    if (!products.some((product) => String(product._id) === String(itemId))) {
-      console.warn("Cannot add unavailable product to cart:", itemId);
-      toast.error("This product is unavailable. Please refresh the catalogue.");
-      return;
-    }
     const safeAmount = Math.max(1, Math.floor(Number(amount) || 1));
     changeCart((cartData) => {
       if (!cartData[itemId]) cartData[itemId] = {};
@@ -73,7 +68,6 @@ const ShopCartProvider = ({ children }) => {
   const getCartCount = () => {
     let total = 0;
     for (const productId in cartItems) {
-      if (!products.some((product) => String(product._id) === String(productId))) continue;
       for (const size in cartItems[productId]) total += Number(cartItems[productId][size]) || 0;
     }
     return total;
@@ -83,7 +77,7 @@ const ShopCartProvider = ({ children }) => {
   const getCartAmount = () => {
     let totalAmount = 0;
     for (const productId in cartItems) {
-      const itemInfo = products.find((p) => p._id === productId);
+      const itemInfo = products.find((p) => String(p._id) === String(productId));
       if (!itemInfo) continue;
 
       for (const size in cartItems[productId]) {

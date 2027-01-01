@@ -68,9 +68,17 @@ const searchCandidates = async (query) => {
 };
 
 const verifySuggestions = async (recommendations) => {
-  const ids = recommendations.map((item) => item.id).filter((id) => mongoose.isValidObjectId(id));
+  const ids = recommendations.map((item) => item.id).filter(Boolean);
   if (!ids.length) return [];
-  const products = await productModel.find({ _id: { $in: ids }, stock: { $gt: 0 } }).lean();
+  const objectIds = ids.filter((id) => mongoose.isValidObjectId(id));
+  const catalogIds = ids.filter((id) => !mongoose.isValidObjectId(id));
+  const products = await productModel.find({
+    stock: { $gt: 0 },
+    $or: [
+      ...(objectIds.length ? [{ _id: { $in: objectIds } }] : []),
+      ...(catalogIds.length ? [{ catalogId: { $in: catalogIds } }] : []),
+    ],
+  }).lean();
   const byId = new Map(products.map((product) => [String(product._id), product]));
   return recommendations
     .map((item) => {

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { X, Minus, Plus, Trash2, ShoppingBag, ShieldCheck, Zap, ArrowRight, Truck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ShopContext } from "../../Context/ShopContext.jsx";
@@ -17,7 +17,6 @@ export default function CartDrawer() {
     getCartCount,
     getCartAmount,
     updateQuantity,
-    setCartItems,
   } = useContext(ShopContext);
 
   const items = useMemo(() => {
@@ -26,7 +25,12 @@ export default function CartDrawer() {
         Object.entries(sizes)
           .filter(([, quantity]) => quantity > 0)
           .map(([size, quantity]) => ({
-            product: products.find((item) => item._id === productId),
+            product: products.find((item) => String(item._id) === String(productId)) || {
+              _id: productId,
+              name: "Catalogue item",
+              price: 0,
+              imageUrl: [],
+            },
             productId,
             size,
             quantity,
@@ -34,16 +38,6 @@ export default function CartDrawer() {
       )
       .filter((item) => item.product);
   }, [cartItems, products]);
-
-  useEffect(() => {
-    const validIds = new Set(products.map((product) => String(product._id)));
-    const cleaned = Object.fromEntries(
-      Object.entries(cartItems).filter(([productId]) => validIds.has(String(productId)))
-    );
-    if (Object.keys(cleaned).length !== Object.keys(cartItems).length) {
-      setCartItems(cleaned);
-    }
-  }, [cartItems, products, setCartItems]);
 
   if (!cartDrawerOpen) return null;
 
