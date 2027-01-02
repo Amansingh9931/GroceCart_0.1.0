@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../Context/AuthContext.jsx";
 import axios from "axios";
+import api from "../../Api/axios.js";
 import { toast } from "react-toastify";
 import {
   User,
@@ -41,27 +42,7 @@ export default function Profile() {
   });
 
   // Saved Addresses State
-  const [addresses, setAddresses] = useState(() => {
-    const saved = localStorage.getItem("grocecart_saved_addresses");
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        // Ignore malformed locally stored data and use the default address.
-      }
-    }
-    return [
-      {
-        id: "addr-1",
-        type: "Home",
-        street: user?.address || "Flat 402, Green Avenue, 100ft Road",
-        city: user?.city || "Bangalore",
-        state: user?.state || "Karnataka",
-        zipcode: user?.zipcode || "560034",
-        isDefault: true,
-      },
-    ];
-  });
+  const [addresses, setAddresses] = useState([]);
   const [showAddAddress, setShowAddAddress] = useState(false);
   const [newAddr, setNewAddr] = useState({
     type: "Home",
@@ -124,8 +105,10 @@ export default function Profile() {
   });
 
   useEffect(() => {
-    localStorage.setItem("grocecart_saved_addresses", JSON.stringify(addresses));
-  }, [addresses]);
+    api.get("/api/address/all")
+      .then(({ data }) => setAddresses(data.addresses || []))
+      .catch(() => setAddresses([]));
+  }, []);
 
   useEffect(() => {
     localStorage.setItem("grocecart_prescriptions", JSON.stringify(prescriptions));
@@ -269,38 +252,6 @@ export default function Profile() {
                   <div className="flex items-center gap-3">
                     <MapPin size={16} className="text-slate-400" />
                     <span>Saved Addresses</span>
-                  </div>
-                  <ChevronRight size={14} className="text-slate-300" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("prescriptions")}
-                  className={`flex w-full items-center justify-between px-5 py-3.5 text-left transition ${
-                    activeTab === "prescriptions"
-                      ? "bg-emerald-50 text-emerald-800 font-bold border-l-4 border-emerald-600"
-                      : "hover:bg-slate-50"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <FileText size={16} className="text-slate-400" />
-                    <span>My Prescriptions</span>
-                  </div>
-                  <ChevronRight size={14} className="text-slate-300" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("giftCards")}
-                  className={`flex w-full items-center justify-between px-5 py-3.5 text-left transition ${
-                    activeTab === "giftCards"
-                      ? "bg-emerald-50 text-emerald-800 font-bold border-l-4 border-emerald-600"
-                      : "hover:bg-slate-50"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <Gift size={16} className="text-slate-400" />
-                    <span>E-Gift Cards</span>
                   </div>
                   <ChevronRight size={14} className="text-slate-300" />
                 </button>
@@ -550,21 +501,30 @@ export default function Profile() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
                           if (!newAddr.street || !newAddr.zipcode) {
                             toast.error("Please fill required fields");
                             return;
                           }
-                          setAddresses((prev) => [
-                            {
-                              id: "addr-" + Date.now(),
-                              ...newAddr,
-                              isDefault: false,
-                            },
-                            ...prev,
-                          ]);
-                          setShowAddAddress(false);
-                          toast.success("New address added! 🏡");
+                          try {
+                            const { data } = await api.post("/api/address/add", {
+                              firstName: user?.name?.split(" ")[0] || "Customer",
+                              lastName: user?.name?.split(" ").slice(1).join(" ") || "User",
+                              email: user?.email || "",
+                              phone: String(user?.mobile || ""),
+                              street: newAddr.street,
+                              city: newAddr.city,
+                              state: newAddr.state,
+                              zipcode: newAddr.zipcode,
+                              country: "India",
+                              mapDetails: { latitude: 12.9716, longitude: 77.5946 },
+                            });
+                            setAddresses((prev) => [data.address, ...prev]);
+                            setShowAddAddress(false);
+                            toast.success("New address added!");
+                          } catch (error) {
+                            toast.error(error.response?.data?.message || "Could not add address");
+                          }
                         }}
                         className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
                       >
@@ -576,7 +536,7 @@ export default function Profile() {
                   <div className="space-y-3">
                     {addresses.map((addr) => (
                       <div
-                        key={addr.id}
+                        key={addr._id}
                         className={`flex items-start justify-between rounded-2xl border p-4 transition ${
                           addr.isDefault
                             ? "border-emerald-500 bg-emerald-50/20"
@@ -606,11 +566,16 @@ export default function Profile() {
                           {!addr.isDefault && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setAddresses((p) =>
-                                  p.map((a) => ({ ...a, isDefault: a.id === addr.id }))
-                                );
-                                toast.success("Set as default");
+                              onClick={async () => {
+                                try {
+                                  await api.post(`/api/address/${addr._id}/set-default`);
+                                  setAddresses((p) =>
+                                    p.map((a) => ({ ...a, isDefault: a._id === addr._id }))
+                                  );
+                                  toast.success("Set as default");
+                                } catch (error) {
+                                  toast.error(error.response?.data?.message || "Could not update address");
+                                }
                               }}
                               className="text-xs font-bold text-emerald-700 hover:underline"
                             >
@@ -619,9 +584,14 @@ export default function Profile() {
                           )}
                           <button
                             type="button"
-                            onClick={() => {
-                              setAddresses((p) => p.filter((a) => a.id !== addr.id));
-                              toast.info("Address deleted");
+                            onClick={async () => {
+                              try {
+                                await api.delete(`/api/address/${addr._id}`);
+                                setAddresses((p) => p.filter((a) => a._id !== addr._id));
+                                toast.info("Address deleted");
+                              } catch (error) {
+                                toast.error(error.response?.data?.message || "Could not delete address");
+                              }
                             }}
                             className="text-slate-400 hover:text-red-600"
                           >

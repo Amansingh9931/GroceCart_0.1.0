@@ -1,14 +1,15 @@
 import React, { useContext, useEffect, useState } from "react";
 import { ShopContext } from "../../Context/ShopContext.jsx";
 import Title from "../common/Title.jsx";
+import { FREE_DELIVERY_THRESHOLD, getDeliveryFee } from "../../config/delivery.js";
 
 const CartTotal = () => {
-  const { currency, delivery_fee, getCartAmount } =
+  const { currency, getCartAmount } =
     useContext(ShopContext);
 
   const cartAmount = getCartAmount();
-  const finalTotal = cartAmount + delivery_fee;
-  const freeShippingLimit = 499;
+  const finalTotal = Math.round((cartAmount + getDeliveryFee(cartAmount) + Number.EPSILON) * 100) / 100;
+  const freeShippingLimit = FREE_DELIVERY_THRESHOLD;
 
   const [animatedSubtotal, setAnimatedSubtotal] = useState(0);
   const [animatedTotal, setAnimatedTotal] = useState(0);
@@ -52,7 +53,7 @@ const CartTotal = () => {
         <div className="flex justify-between">
           <span className="text-gray-500">Shipping Fee</span>
           <span className="font-medium">
-            {currency} {delivery_fee}
+            {currency} {getDeliveryFee(cartAmount)}
           </span>
         </div>
 

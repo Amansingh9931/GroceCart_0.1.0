@@ -13,6 +13,117 @@ GroceCart is a full-stack grocery commerce and delivery platform. Customers can 
 - Cloudinary-backed product image uploads
 - Redis caching for the public catalogue
 
+## Roadmap / Later Work
+
+The following items remain for a later implementation phase:
+
+- Add hybrid MongoDB text and embedding search.
+- Choose and configure an embedding provider and vector-search backend:
+  - OpenAI embeddings (paid) or another paid provider, or
+  - Ollama/local model or another free/local provider.
+- Choose a vector backend:
+  - MongoDB Atlas Vector Search, or
+  - Chroma, Qdrant, Pinecone, or another self-hosted/managed option.
+- Add product embedding fields and embedding model/version metadata.
+- Generate embeddings for the existing catalogue and update embeddings when products change.
+- Combine normalized keyword and vector scores.
+- Preserve the existing keyword fallback when embeddings or vector search fail.
+- Track embedding/search API usage and estimated costs.
+- Add a 30-query relevance comparison between keyword-only and hybrid search.
+- Complete a production-scale hybrid search test and frontend build.
+
+## Architecture
+
+```text
+Browser / React + Vite
+        |
+        | HTTP + WebSocket
+        v
+Nginx (Docker frontend)
+        |
+        +--> Express API + Socket.IO
+                  |
+                  +--> MongoDB replica set
+                  +--> Redis cache
+                  +--> Cloudinary
+                  +--> Razorpay
+                  +--> SMTP / email
+                  +--> OpenAI (optional)
+```
+
+## API overview
+
+| Area | Routes |
+| --- | --- |
+| Auth | `/api/user/signup`, `/api/user/signin`, `/api/user/google-signin`, `/api/user/forgot-password`, `/api/user/reset-password` |
+| Products | `/api/products/list`, `/api/products/search`, `/api/products/:id` |
+| Orders | `/api/order/place`, `/api/order/me`, `/api/order/:orderId/cancel`, `/api/order/:orderId/reorder`, `/api/order/:orderId/rating` |
+| Addresses | `/api/address/add`, `/api/address/all`, `/api/address/default`, `/api/address/:addressId` |
+| Delivery | `/api/delivery/available-orders`, `/api/delivery/accept-order`, `/api/delivery/mark-out-for-delivery`, `/api/delivery/mark-delivered` |
+| Store | `/api/store/dashboard`, `/api/store/stock/receive`, `/api/store/orders/:orderId/assign`, `/api/store/orders/:orderId/pack` |
+| Assistant | `/api/assistant/chat`, `/api/assistant/recipe`, `/api/assistant/frequently-bought/:productId` |
+| Health | `/health`, `/ready` |
+
+Protected routes require `Authorization: Bearer <token>`.
+
+## Load testing
+
+Run k6 against a running environment with:
+
+```bash
+k6 run -e BASE_URL=http://127.0.0.1:8000 -e AUTH_TOKEN=<customer-token> Backend/scripts/k6-load-test.js
+```
+
+Record the k6 `http_req_failed`, `http_req_duration` p95, and throughput values for the before/after comparison. The repository intentionally does not contain fabricated benchmark numbers; rerun the same script against the pre-change and post-change deployments.
+
+## Demo accounts
+
+Use only local/non-production sample values:
+
+```text
+Admin: demo-admin@example.com / set through ADMIN_EMAIL and ADMIN_PASSWORD
+Customer: create through /signin -> Create an account
+Manager/picker: create through an authenticated admin store-staff API
+```
+
+Do not put real demo passwords in public documentation or Git.
+
+## Testing
+
+```powershell
+cd Backend
+npm test
+
+cd ../Frontend
+npm run lint
+npm run build
+
+cd ..
+docker compose config
+docker compose build backend frontend
+```
+
+## Backup and restore
+
+MongoDB backups require `mongodump`/`mongorestore` and a configured `MONGODB_URL`:
+
+```powershell
+cd Backend
+npm run backup:mongo
+```
+
+Backups are written to `Backend/backups` by default. Store them outside the repository and encrypt production backups.
+
+## Known gaps / untested
+
+- Hybrid vector/embedding search is not implemented.
+- Real Razorpay test/live credentials were not verified end-to-end.
+- Real SMTP delivery was not verified with a production account.
+- Full customer-manager-picker-delivery E2E automation is not yet present.
+- SMS/notification provider integrations are not implemented.
+- MongoDB backup restore was not validated in this repository.
+- Production monitoring, alerting, disaster recovery, and SLA targets are not configured.
+
 ## Tech stack
 
 | Area | Technology |

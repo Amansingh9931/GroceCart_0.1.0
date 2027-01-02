@@ -53,11 +53,19 @@ const productSchema = new mongoose.Schema(
       required: true,
       default: 0,
     },
+    searchKeywords: {
+      type: [String],
+      default: [],
+      index: true,
+    },
   },
   { timestamps: true }
 );
 
 const productModel =
   mongoose.models.Product || mongoose.model("Product", productSchema);
+
+productSchema.index({ category: 1, stock: 1, price: 1 });
+productSchema.index({ name: "text", description: "text" });
 
 export default productModel;

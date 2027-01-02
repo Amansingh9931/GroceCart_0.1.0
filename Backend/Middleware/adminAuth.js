@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
+import UserModel from "../Models/UserModel.js";
 
-const adminAuth = (req, res, next) => {
+const adminAuth = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
 
@@ -15,13 +16,17 @@ const adminAuth = (req, res, next) => {
 
     const token_decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    if (token_decoded.role !== "admin") {
+    const user = await UserModel.findById(token_decoded.id)
+      .select("_id role status")
+      .lean();
+
+    if (!user || user.role !== "admin" || user.status !== "active") {
       return res.status(403).json({
         success: false,
         message: "Admin access only",
       });
     }
-    req.user = token_decoded;
+    req.user = { id: user._id, role: user.role };
     next();
   } catch (err) {
     console.error("adminAuth error:", err);

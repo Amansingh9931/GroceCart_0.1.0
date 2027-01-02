@@ -1,40 +1,15 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Filter, ShoppingCart, SlidersHorizontal, Star } from "lucide-react";
 import { ShopContext } from "../../Context/ShopContext.jsx";
 import { SHOP_CATEGORIES } from "../../Config/shopCategories.js";
+import api from "../../Api/axios.js";
 
 const PAGE_SIZE = 24;
-const fallbackImage = "https://placehold.co/420x320/f1f5f9/64748b?text=Product";
+const fallbackImage = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="320" viewBox="0 0 420 320"><rect width="420" height="320" rx="24" fill="#ecfdf5"/><g fill="#059669" font-family="Arial,sans-serif" text-anchor="middle"><text x="210" y="150" font-size="28" font-weight="700">GroceCart</text><text x="210" y="190" font-size="18">Product image unavailable</text></g></svg>'
+);
 const titleCase = (value) => value.replace(/\b\w/g, (letter) => letter.toUpperCase());
-
-const withinOneEdit = (first, second) => {
-  if (Math.abs(first.length - second.length) > 1) return false;
-  let firstIndex = 0;
-  let secondIndex = 0;
-  let edits = 0;
-  while (firstIndex < first.length && secondIndex < second.length) {
-    if (first[firstIndex] === second[secondIndex]) {
-      firstIndex += 1;
-      secondIndex += 1;
-    } else if (edits === 1) {
-      return false;
-    } else {
-      edits += 1;
-      if (first.length > second.length) firstIndex += 1;
-      else if (second.length > first.length) secondIndex += 1;
-      else { firstIndex += 1; secondIndex += 1; }
-    }
-  }
-  return true;
-};
-
-const matchesSearch = (product, query) => {
-  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  if (!terms.length) return true;
-  const words = `${product.name} ${product.category || ""} ${product.subCategory || ""}`.toLowerCase().match(/[a-z0-9]+/g) || [];
-  return terms.every((term) => words.some((word) => word.includes(term) || (term.length >= 4 && withinOneEdit(word, term))));
-};
 
 function ProductCard({ product, quantity, onAdd, onUpdate, onOpen }) {
   const discount = product.originalPrice > product.price ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100) : 0;
@@ -56,7 +31,6 @@ export default function Products() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const {
-    products,
     productsLoading,
     productsError,
     getProductData,
@@ -71,25 +45,50 @@ export default function Products() {
   } = useContext(ShopContext);
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState("featured");
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [serverProducts, setServerProducts] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const requestSequence = useRef(0);
   const selectedCategory = searchParams.get("category") || "";
   const categoryName = SHOP_CATEGORIES.find((category) => category.value === selectedCategory)?.label || titleCase(selectedCategory || "All Products");
   // Keep every category visible even while the catalogue is loading or a
   // category currently has no matching products.
   const categories = SHOP_CATEGORIES;
-  const filteredProducts = useMemo(() => {
-    const list = products.filter((product) => {
-      const inCategory = !selectedCategory || product.category?.toLowerCase() === selectedCategory;
-      return inCategory && matchesSearch(product, search);
-    });
+  useEffect(() => {
+    const sequence = ++requestSequence.current;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearchLoading(true);
+      setSearchError("");
+      try {
+        const { data } = await api.get("/api/products/search", {
+          params: { q: search, category: selectedCategory, sortBy, page, limit: PAGE_SIZE, minPrice, maxPrice },
+          signal: controller.signal,
+        });
+        if (sequence !== requestSequence.current) return;
+        setServerProducts(data.products || []);
+        setPagination(data.pagination || { page, pages: 1, total: data.products?.length || 0 });
+      } catch (error) {
+        if (error.code === "ERR_CANCELED" || controller.signal.aborted) return;
+        if (sequence !== requestSequence.current) return;
+        setServerProducts([]);
+        setSearchError("Search is unavailable. Please try again.");
+      } finally {
+        if (sequence === requestSequence.current) setSearchLoading(false);
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [search, selectedCategory, sortBy, page, minPrice, maxPrice]);
 
-    if (sortBy === "price-low") return list.sort((a, b) => a.price - b.price);
-    if (sortBy === "price-high") return list.sort((a, b) => b.price - a.price);
-    if (sortBy === "name") return list.sort((a, b) => a.name.localeCompare(b.name));
-    return list;
-  }, [products, selectedCategory, search, sortBy]);
-
-  const pages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
-  const visibleProducts = filteredProducts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const filteredProducts = serverProducts;
+  const pages = pagination.pages;
+  const visibleProducts = filteredProducts;
 
   const selectCategory = (category) => {
     setPage(1);
@@ -119,7 +118,15 @@ export default function Products() {
           </button>
         </div>
         <div className="grid gap-6 lg:grid-cols-[240px_1fr]">
-          <aside className="h-fit rounded-3xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-5"><h2 className="flex items-center gap-2 text-lg font-bold"><Filter size={20} /> Category</h2><div className="mt-4 space-y-1">{categories.map((category) => <button key={category.label} onClick={() => selectCategory(category)} className={`w-full rounded-xl px-3 py-2 text-left text-sm transition ${selectedCategory === category.value ? "bg-emerald-100 font-medium text-emerald-700" : "text-slate-600 hover:bg-slate-50"}`}>{category.label}</button>)}</div></aside>
+          <aside className="h-fit rounded-3xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-5">
+            <h2 className="flex items-center gap-2 text-lg font-bold"><Filter size={20} /> Category</h2>
+            <div className="mt-4 space-y-1">{categories.map((category) => <button key={category.label} onClick={() => selectCategory(category)} className={`w-full rounded-xl px-3 py-2 text-left text-sm transition ${selectedCategory === category.value ? "bg-emerald-100 font-medium text-emerald-700" : "text-slate-600 hover:bg-slate-50"}`}>{category.label}</button>)}</div>
+            <h2 className="mt-6 text-lg font-bold">Price</h2>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <input type="number" min="0" value={minPrice} onChange={(event) => { setMinPrice(event.target.value); setPage(1); }} placeholder="Min" className="min-w-0 rounded-xl border px-3 py-2 text-sm" />
+              <input type="number" min="0" value={maxPrice} onChange={(event) => { setMaxPrice(event.target.value); setPage(1); }} placeholder="Max" className="min-w-0 rounded-xl border px-3 py-2 text-sm" />
+            </div>
+          </aside>
           <section>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-slate-600">
@@ -143,7 +150,7 @@ export default function Products() {
                 </select>
               </div>
             </div>
-            {productsLoading ? <div className="flex justify-center py-20"><div className="h-10 w-10 animate-spin rounded-full border-4 border-emerald-600 border-t-transparent" /></div> : productsError ? <div className="rounded-2xl bg-red-50 p-5 text-red-700"><p>{productsError}</p><button onClick={getProductData} className="mt-3 rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold">Try again</button></div> : visibleProducts.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-slate-500">No products found. Try a different category or search.</div> : <><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">{visibleProducts.map((product) => { const size = "standard"; const quantity = cartItems?.[product._id]?.[size] || 0; return <ProductCard key={product._id} product={product} quantity={quantity} onAdd={() => addToCart(product._id, size)} onUpdate={(nextQuantity) => updateQuantity(product._id, size, nextQuantity)} onOpen={() => navigate(`/products/${product._id}`)} />; })}</div>{pages > 1 && <div className="mt-8 flex items-center justify-center gap-3"><button disabled={page === 1} onClick={() => setPage((value) => value - 1)} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-40">Previous</button><span className="text-sm text-slate-600">Page {page} of {pages}</span><button disabled={page === pages} onClick={() => setPage((value) => value + 1)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white disabled:opacity-40">Next</button></div>}</>}
+            {searchLoading || productsLoading ? <div className="flex justify-center py-20"><div className="h-10 w-10 animate-spin rounded-full border-4 border-emerald-600 border-t-transparent" /></div> : searchError || productsError ? <div className="rounded-2xl bg-red-50 p-5 text-red-700"><p>{searchError || productsError}</p><button onClick={getProductData} className="mt-3 rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold">Try again</button></div> : visibleProducts.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-slate-500">No products found. Try a different category or search.</div> : <><div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">{visibleProducts.map((product) => { const size = "standard"; const quantity = cartItems?.[product._id]?.[size] || 0; return <ProductCard key={product._id} product={product} quantity={quantity} onAdd={() => addToCart(product._id, size)} onUpdate={(nextQuantity) => updateQuantity(product._id, size, nextQuantity)} onOpen={() => navigate(`/products/${product._id}`)} />; })}</div>{pages > 1 && <div className="mt-8 flex items-center justify-center gap-3"><button disabled={page === 1} onClick={() => setPage((value) => value - 1)} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-40">Previous</button><span className="text-sm text-slate-600">Page {page} of {pages}</span><button disabled={page === pages} onClick={() => setPage((value) => value + 1)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white disabled:opacity-40">Next</button></div>}</>}
           </section>
         </div>
       </div>

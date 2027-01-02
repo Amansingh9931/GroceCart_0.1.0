@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, LockKeyhole, Mail, ShieldCheck, ShoppingBasket, UserRound, KeyRound, CheckCircle2 } from "lucide-react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import axios from "axios";
 import { GoogleLogin } from "@react-oauth/google";
 import { toast } from "react-toastify";
@@ -11,12 +11,14 @@ const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "";
 export default function Login({ initialMode = "login" }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { login, user } = useAuth();
   const [mode, setMode] = useState(initialMode); // "login", "signup", "forgot"
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [form, setForm] = useState({ name: "", email: "", password: "", confirmPassword: "", role: "user" });
+  const resetToken = searchParams.get("token") || "";
 
   useEffect(() => {
     setMode(initialMode);
@@ -90,6 +92,14 @@ export default function Login({ initialMode = "login" }) {
 
     try {
       if (mode === "forgot") {
+        if (!resetToken) {
+          const { data } = await axios.post(`${BACKEND_URL}/api/user/forgot-password`, {
+            email: form.email,
+          });
+          setSuccessMessage(data.message || "If that account exists, a reset link has been sent.");
+          return;
+        }
+
         if (!form.email || !form.password) {
           throw new Error("Please enter your email and new password");
         }
@@ -100,9 +110,9 @@ export default function Login({ initialMode = "login" }) {
           throw new Error("Password must be at least 6 characters long");
         }
 
-        const { data } = await axios.post(`${BACKEND_URL}/api/user/forgot-password`, {
-          email: form.email,
-          newPassword: form.password,
+        const { data } = await axios.post(`${BACKEND_URL}/api/user/reset-password`, {
+          token: resetToken,
+          password: form.password,
         });
 
         if (!data.success) throw new Error(data.message || "Failed to reset password");
@@ -111,6 +121,7 @@ export default function Login({ initialMode = "login" }) {
         setSuccessMessage("Password updated successfully in database! You can now sign in.");
         setForm((prev) => ({ ...prev, password: "", confirmPassword: "" }));
         setMode("login");
+        navigate("/signin", { replace: true });
         return;
       }
 
@@ -167,14 +178,16 @@ export default function Login({ initialMode = "login" }) {
             {isSignup
               ? "Start shopping smarter."
               : isForgot
-              ? "Set a new password."
+              ? resetToken ? "Set a new password." : "Reset your password."
               : "Sign in to GroceCart."}
           </h1>
           <p className="mt-2.5 text-sm text-slate-500">
             {isSignup
               ? "Create an account to save your orders and checkout faster."
               : isForgot
-              ? "Simply type your registered email and your new password to save it to your account."
+              ? resetToken
+                ? "Enter and confirm your new password."
+                : "Enter your registered email to receive a secure reset link."
               : "Manage orders, saved addresses, and your cart in one place."}
           </p>
         </div>
@@ -228,7 +241,7 @@ export default function Login({ initialMode = "login" }) {
             </div>
           </label>
 
-          <div>
+          {!isForgot || resetToken ? <div>
             <div className="flex items-center justify-between">
               <label className="block text-sm font-medium text-slate-700">
                 {isForgot ? "New password" : "Password"}
@@ -257,9 +270,9 @@ export default function Login({ initialMode = "login" }) {
                 placeholder={isForgot ? "Enter your new password (min 6 chars)" : "At least 6 characters"}
               />
             </div>
-          </div>
+          </div> : null}
 
-          {isForgot && (
+          {isForgot && resetToken && (
             <label className="block text-sm font-medium text-slate-700">
               Confirm new password
               <div className="relative mt-1.5">
@@ -279,26 +292,11 @@ export default function Login({ initialMode = "login" }) {
             </label>
           )}
 
-          {isSignup && (
-            <label className="block text-sm font-medium text-slate-700">
-              Account type
-              <select
-                name="role"
-                value={form.role}
-                onChange={handleChange}
-                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-50 text-sm"
-              >
-                <option value="user">Customer</option>
-                <option value="deliveryBoy">Delivery agent</option>
-              </select>
-            </label>
-          )}
-
           <button
             disabled={loading}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3.5 font-semibold text-white shadow-sm transition hover:bg-emerald-700 active:scale-98 disabled:cursor-not-allowed disabled:opacity-70"
           >
-            {loading ? "Please wait..." : isForgot ? "Save New Password to DB" : isSignup ? "Create account" : "Sign in"}
+            {loading ? "Please wait..." : isForgot ? resetToken ? "Reset password" : "Send reset link" : isSignup ? "Create account" : "Sign in"}
             <ArrowRight size={18} />
           </button>
         </form>

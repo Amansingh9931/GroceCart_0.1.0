@@ -1,8 +1,11 @@
 import express from "express";
-import { chatWithShoppingAssistant } from "../../Controllers/shoppingAssistantController.js";
+import { chatWithShoppingAssistant, recipeToCart, frequentlyBoughtTogether } from "../../Controllers/shoppingAssistantController.js";
+import { assistantLimiter } from "../../Middleware/security.js";
 
 const router = express.Router();
 
-router.post("/chat", chatWithShoppingAssistant);
+router.post("/chat", assistantLimiter, chatWithShoppingAssistant);
+router.post("/recipe", assistantLimiter, recipeToCart);
+router.get("/frequently-bought/:productId", frequentlyBoughtTogether);
 
 export default router;

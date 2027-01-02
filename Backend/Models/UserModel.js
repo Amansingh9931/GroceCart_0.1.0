@@ -29,18 +29,32 @@ const userSchema=new mongoose.Schema({
     
     role:{
         type:String,
-        enum: ["user", "admin", "deliveryBoy"],
+        enum: ["user", "admin", "deliveryBoy", "storeManager", "picker", "darkStoreManager", "darkStoreEmployee"],
         default:"user"
     },
     status:{
         type:String,
-        enum: ["active", "inactive", "banned"],
+        enum: ["active", "inactive", "banned", "pendingApproval"],
         default:"active"
     },
     authProvider: {
     type: String,
     enum: ["manual", "google"],
     default: "manual",
+  },
+  storeId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "store",
+    default: null,
+  },
+  shiftActive: {
+    type: Boolean,
+    default: false,
+  },
+  activeOrderId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "order",
+    default: null,
   },
   cartData: {
       type: Object,

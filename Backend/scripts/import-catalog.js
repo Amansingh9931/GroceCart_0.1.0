@@ -12,15 +12,17 @@ const importCatalog = async () => {
   }
 
   const operations = catalogProducts.map((product) => {
-    const { _id, ...fields } = product;
+    const { _id, price, stock, ...fields } = product;
 
     return {
       updateOne: {
         filter: { catalogId: _id },
         update: {
-          $set: {
-            ...fields,
+          $set: fields,
+          $setOnInsert: {
             catalogId: _id,
+            price,
+            stock,
           },
         },
         upsert: true,

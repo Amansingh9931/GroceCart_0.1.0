@@ -3,13 +3,14 @@ import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import api from "../Api/axios.js";
 import { useNavigate } from "react-router-dom";
+import { STANDARD_DELIVERY_FEE } from "../config/delivery.js";
 
 export const ShopContext = createContext();
 export const backend_URL = import.meta.env.VITE_BACKEND_URL;
 
 const ShopCartProvider = ({ children }) => {
   const currency = "₹";
-  const delivery_fee = 10;
+  const delivery_fee = STANDARD_DELIVERY_FEE;
   const backend_URL = import.meta.env.VITE_BACKEND_URL;
 
   const [search, setSearch] = useState("");
@@ -30,6 +31,20 @@ const ShopCartProvider = ({ children }) => {
     setCartItems(safeCart);
   }, []);
 
+  const [productsLoadedForCart, setProductsLoadedForCart] = useState(false);
+
+  const sanitizeCartItems = useCallback((nextCart) => {
+    if (!nextCart || typeof nextCart !== "object") return {};
+    return Object.fromEntries(
+      Object.entries(nextCart).filter(([productId, sizes]) =>
+        /^[a-f\d]{24}$/i.test(String(productId)) &&
+        sizes &&
+        typeof sizes === "object" &&
+        !Array.isArray(sizes)
+      )
+    );
+  }, []);
+
   // All cart writes go through this helper so rapid clicks never calculate from
   // a stale React render.
   const changeCart = (updater) => {
@@ -38,12 +53,35 @@ const ShopCartProvider = ({ children }) => {
     return nextCart;
   };
 
-  const addToCart = (itemId, size = "standard", amount = 1) => {
+  const addToCart = async (itemId, size = "standard", amount = 1, productDetails = null) => {
     if (!itemId) return;
+    let matchingProduct = productDetails || products.find((product) =>
+      String(product._id) === String(itemId) ||
+      (product.catalogId && String(product.catalogId) === String(itemId))
+    );
+    if (!matchingProduct && /^[a-f\d]{24}$/i.test(String(itemId))) {
+      try {
+        const { data } = await api.get(`/api/products/${itemId}`);
+        matchingProduct = data.product;
+        if (matchingProduct) {
+          setProducts((current) => {
+            if (current.some((product) => String(product._id) === String(matchingProduct._id))) return current;
+            return [...current, matchingProduct];
+          });
+        }
+      } catch (error) {
+        console.error("Unable to load cart product:", error);
+      }
+    }
+    if (!matchingProduct) {
+      toast.error("This product could not be loaded. Please try again.");
+      return;
+    }
+    const canonicalId = String(matchingProduct._id);
     const safeAmount = Math.max(1, Math.floor(Number(amount) || 1));
     changeCart((cartData) => {
-      if (!cartData[itemId]) cartData[itemId] = {};
-      cartData[itemId][size] = (Number(cartData[itemId][size]) || 0) + safeAmount;
+      if (!cartData[canonicalId]) cartData[canonicalId] = {};
+      cartData[canonicalId][size] = (Number(cartData[canonicalId][size]) || 0) + safeAmount;
       return cartData;
     });
   };
@@ -77,7 +115,7 @@ const ShopCartProvider = ({ children }) => {
   const getCartAmount = () => {
     let totalAmount = 0;
     for (const productId in cartItems) {
-      const itemInfo = products.find((p) => p._id === productId);
+      const itemInfo = products.find((p) => String(p._id) === String(productId));
       if (!itemInfo) continue;
 
       for (const size in cartItems[productId]) {
@@ -85,7 +123,7 @@ const ShopCartProvider = ({ children }) => {
         if (qty > 0) totalAmount += itemInfo.price * qty;
       }
     }
-    return totalAmount;
+    return Math.round((totalAmount + Number.EPSILON) * 100) / 100;
   };
 
   // FETCH PRODUCT DATA
@@ -93,9 +131,10 @@ const ShopCartProvider = ({ children }) => {
     try {
       setProductsLoading(true);
       setProductsError("");
-      const res = await api.get("/api/products/list");
+      const res = await api.get("/api/products/search", { params: { page: 1, limit: 100 } });
       if (res.data?.success) {
         setProducts(res.data.products || []);
+        setProductsLoadedForCart(true);
       } else {
         setProductsError(res.data?.message || "Failed to load products");
       }
@@ -106,6 +145,36 @@ const ShopCartProvider = ({ children }) => {
       setProductsLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!productsLoadedForCart) return;
+    const missingIds = Object.keys(cartItems).filter((id) =>
+      /^[a-f\d]{24}$/i.test(String(id)) &&
+      !products.some((product) => String(product._id) === String(id))
+    );
+    if (!missingIds.length) return;
+
+    let cancelled = false;
+    Promise.all(missingIds.map(async (id) => {
+      try {
+        const { data } = await api.get(`/api/products/${id}`);
+        return data.product || null;
+      } catch {
+        return null;
+      }
+    })).then((loadedProducts) => {
+      if (cancelled) return;
+      const validProducts = loadedProducts.filter(Boolean);
+      if (!validProducts.length) return;
+      setProducts((current) => {
+        const knownIds = new Set(current.map((product) => String(product._id)));
+        return [...current, ...validProducts.filter((product) => !knownIds.has(String(product._id)))];
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cartItems, products, productsLoadedForCart]);
 
   // GET USER CART FROM BACKEND
   const getUserCart = useCallback(async (tokenParam) => {
@@ -123,7 +192,7 @@ const ShopCartProvider = ({ children }) => {
       );
 
       if (response.data.success) {
-        replaceCartItems(response.data.cartData || {});
+        replaceCartItems(sanitizeCartItems(response.data.cartData));
         // mark initial server load complete so subsequent cart changes sync
         isInitialSync.current = false;
       }
@@ -140,7 +209,7 @@ const ShopCartProvider = ({ children }) => {
         toast.error(err.response?.data?.message || "Failed to load cart");
       }
     }
-  }, [replaceCartItems]);
+  }, [replaceCartItems, sanitizeCartItems]);
 
   // load products once
   useEffect(() => {
@@ -154,12 +223,12 @@ const ShopCartProvider = ({ children }) => {
         const stored =
           localStorage.getItem("cartItems") || localStorage.getItem("cart") || "{}";
         const parsed = JSON.parse(stored);
-        if (parsed && typeof parsed === "object") replaceCartItems(parsed);
+        if (parsed && typeof parsed === "object") replaceCartItems(sanitizeCartItems(parsed));
       } catch (err) {
         console.log("Error parsing stored cart:", err);
       }
     }
-  }, [token, replaceCartItems]);
+  }, [token, replaceCartItems, sanitizeCartItems]);
 
   // persist guest cart to localStorage when not logged in
   useEffect(() => {

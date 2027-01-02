@@ -2,6 +2,10 @@ import cloudinary from "../Config/cloudinary.js";
 import productModel from "../Models/ProductModel.js";
 import mongoose from "mongoose";
 import { cacheDelete, cacheGet, cacheSet } from "../Services/cacheService.js";
+import {
+  buildMongoSearchFilters,
+  searchCachedCatalogue,
+} from "../Services/searchService.js";
 
 const CATALOGUE_CACHE_KEY = "catalogue:mongodb-products:v1";
 const CATALOGUE_CACHE_TTL_SECONDS = 300;
@@ -91,18 +95,14 @@ const editProduct = async (req, res) => {
     }
 
     // upload new images if provided
-    if (req.files && Object.keys(req.files).length > 0) {
+    if (Array.isArray(req.files) && req.files.length > 0) {
       const newImages = [];
-
-      for (const key in req.files) {
-        for (const file of req.files[key]) {
-          const result = await cloudinary.uploader.upload(file.path, {
-            resource_type: "image",
-          });
-          newImages.push(result.secure_url);
-        }
+      for (const file of req.files) {
+        const result = await cloudinary.uploader.upload(file.path, {
+          resource_type: "image",
+        });
+        newImages.push(result.secure_url);
       }
-
       product.imageUrl = product.imageUrl.concat(newImages);
     }
 
@@ -226,5 +226,82 @@ const listAllProducts = async (req, res) => {
   }
 };
 
+const searchProducts = async (req, res) => {
+  try {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
+    const sortBy = String(req.query.sortBy || "featured");
+    const searchText = String(req.query.q || "").trim();
+    const filters = {
+      category: req.query.category,
+      minPrice: req.query.minPrice,
+      maxPrice: req.query.maxPrice,
+      inStock: req.query.inStock,
+    };
 
-export { addProduct, editProduct, deleteProduct, singleProduct, listProduct, listAllProducts };
+    if (searchText) {
+      const cached = await searchCachedCatalogue({ query: searchText, filters, page, limit, sortBy });
+      if (!cached) return res.status(503).json({ success: false, message: "Search unavailable" });
+      return res.json({
+        success: true,
+        ...cached,
+        mode: "cached",
+        degraded: true,
+      });
+    }
+
+    const query = buildMongoSearchFilters(filters);
+    const sort = sortBy === "price-low"
+      ? { price: 1 }
+      : sortBy === "price-high"
+        ? { price: -1 }
+        : sortBy === "name"
+          ? { name: 1 }
+          : { createdAt: -1 };
+    const [products, total] = await Promise.all([
+      productModel.find(query).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
+      productModel.countDocuments(query),
+    ]);
+    res.json({
+      success: true,
+      products,
+      pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+      mode: "database",
+    });
+  } catch (error) {
+    console.error("Product search error:", error);
+    try {
+      const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
+      const cached = await searchCachedCatalogue({
+        query: String(req.query.q || "").trim(),
+        filters: {
+          category: req.query.category,
+          minPrice: req.query.minPrice,
+          maxPrice: req.query.maxPrice,
+          inStock: req.query.inStock,
+        },
+        page,
+        limit,
+        sortBy: String(req.query.sortBy || "featured"),
+      });
+      if (cached) {
+        return res.json({ success: true, ...cached, mode: "cached", degraded: true });
+      }
+    } catch (fallbackError) {
+      console.error("Cached product search error:", fallbackError);
+    }
+    return res.status(503).json({ success: false, message: "Search unavailable" });
+  }
+};
+
+
+export {
+  addProduct,
+  editProduct,
+  deleteProduct,
+  singleProduct,
+  listProduct,
+  listAllProducts,
+  searchProducts,
+};

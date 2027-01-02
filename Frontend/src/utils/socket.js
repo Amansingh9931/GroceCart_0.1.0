@@ -2,4 +2,5 @@ import { io } from "socket.io-client";
 
 export const socket = io(import.meta.env.VITE_BACKEND_URL || window.location.origin, {
   transports: ["websocket"],
+  auth: (callback) => callback({ token: localStorage.getItem("token") }),
 });

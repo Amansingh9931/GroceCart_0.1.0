@@ -2,9 +2,11 @@ import { useContext, useMemo } from "react";
 import { X, Minus, Plus, Trash2, ShoppingBag, ShieldCheck, Zap, ArrowRight, Truck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ShopContext } from "../../Context/ShopContext.jsx";
+import { FREE_DELIVERY_THRESHOLD, getDeliveryFee } from "../../config/delivery.js";
 
-const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=200&q=80";
-const FREE_DELIVERY_THRESHOLD = 99;
+const FALLBACK_IMAGE = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200"><rect width="200" height="200" rx="20" fill="#ecfdf5"/><g fill="#059669" font-family="Arial,sans-serif" text-anchor="middle"><text x="100" y="92" font-size="18" font-weight="700">GroceCart</text><text x="100" y="118" font-size="12">Image unavailable</text></g></svg>'
+);
 
 export default function CartDrawer() {
   const navigate = useNavigate();
@@ -25,7 +27,12 @@ export default function CartDrawer() {
         Object.entries(sizes)
           .filter(([, quantity]) => quantity > 0)
           .map(([size, quantity]) => ({
-            product: products.find((item) => item._id === productId),
+            product: products.find((item) => String(item._id) === String(productId)) || {
+              _id: productId,
+              name: "Loading catalogue item...",
+              price: 0,
+              imageUrl: [],
+            },
             productId,
             size,
             quantity,
@@ -39,8 +46,8 @@ export default function CartDrawer() {
   const total = getCartAmount();
   const count = getCartCount();
   const isFreeDelivery = total >= FREE_DELIVERY_THRESHOLD;
-  const deliveryFee = total === 0 ? 0 : isFreeDelivery ? 0 : 10;
-  const grandTotal = total + deliveryFee;
+  const deliveryFee = getDeliveryFee(total);
+  const grandTotal = Math.round((total + deliveryFee + Number.EPSILON) * 100) / 100;
   const savings = Math.round(total * 0.22); // Estimated 22% average MRP savings
 
   const continueToCheckout = () => {
@@ -157,6 +164,7 @@ export default function CartDrawer() {
                       src={product.imageUrl?.[0] || FALLBACK_IMAGE}
                       alt={product.name}
                       onError={(event) => {
+                        event.currentTarget.onerror = null;
                         event.currentTarget.src = FALLBACK_IMAGE;
                       }}
                       className="h-16 w-16 shrink-0 rounded-xl bg-slate-50 object-contain p-1 border border-slate-100"

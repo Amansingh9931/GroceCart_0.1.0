@@ -2,6 +2,8 @@ import { createClient } from "redis";
 
 let client;
 
+export const isCacheReady = () => Boolean(client?.isReady);
+
 export const initializeCache = async () => {
   if (!process.env.REDIS_URL) {
     console.log("Redis cache disabled (REDIS_URL is not configured)");

@@ -195,6 +195,22 @@ export default function Orders() {
     );
   }, []);
 
+  const cancelOrder = async (orderId) => {
+    try {
+      const { data } = await axios.post(
+        `${backend_URL}/api/order/${orderId}/cancel`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (data?.success) {
+        updateOrderStatus(orderId, "Cancelled");
+        toast.success("Order cancelled");
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Unable to cancel order");
+    }
+  };
+
   const toggleExpand = (orderId) => {
     setExpandedOrders((prev) => ({
       ...prev,
@@ -711,6 +727,19 @@ export default function Orders() {
                       destination={destination}
                       onStatusChange={updateOrderStatus}
                     />
+                  )}
+                  {["placed", "confirmed", "picking", "packed", "assigned"].includes(
+                    normalizeOrderStatus(order.status)
+                  ) && (
+                    <div className="border-t border-slate-100 bg-white px-5 py-3">
+                      <button
+                        type="button"
+                        onClick={() => cancelOrder(order._id)}
+                        className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50"
+                      >
+                        Cancel order
+                      </button>
+                    </div>
                   )}
                   {isDelivered(order.status) && (
                     <p className="flex items-center gap-2 border-t border-emerald-100 bg-emerald-50 px-5 py-3 text-sm font-semibold text-emerald-800">
