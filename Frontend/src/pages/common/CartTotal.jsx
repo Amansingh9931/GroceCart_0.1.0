@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from "react";
 import { ShopContext } from "../../Context/ShopContext.jsx";
 import Title from "../common/Title.jsx";
-import { FREE_DELIVERY_THRESHOLD, getDeliveryFee } from "../../config/delivery.js";
+import { FREE_DELIVERY_THRESHOLD, getDeliveryFee } from "../../Config/delivery.js";
 
 const CartTotal = () => {
   const { currency, getCartAmount } =

@@ -2,7 +2,7 @@ import { useContext, useMemo } from "react";
 import { X, Minus, Plus, Trash2, ShoppingBag, ShieldCheck, Zap, ArrowRight, Truck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ShopContext } from "../../Context/ShopContext.jsx";
-import { FREE_DELIVERY_THRESHOLD, getDeliveryFee } from "../../config/delivery.js";
+import { FREE_DELIVERY_THRESHOLD, getDeliveryFee } from "../../Config/delivery.js";
 
 const FALLBACK_IMAGE = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200"><rect width="200" height="200" rx="20" fill="#ecfdf5"/><g fill="#059669" font-family="Arial,sans-serif" text-anchor="middle"><text x="100" y="92" font-size="18" font-weight="700">GroceCart</text><text x="100" y="118" font-size="12">Image unavailable</text></g></svg>'

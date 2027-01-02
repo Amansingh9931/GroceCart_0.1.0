@@ -25,7 +25,7 @@ import {
 import { MapContainer, TileLayer, Marker } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
-import { FREE_DELIVERY_THRESHOLD, getDeliveryFee } from "../../config/delivery.js";
+import { FREE_DELIVERY_THRESHOLD, getDeliveryFee } from "../../Config/delivery.js";
 
 const markerIcon = new L.Icon({
   iconUrl: "https://unpkg.com/leaflet@1.9.3/dist/images/marker-icon.png",
