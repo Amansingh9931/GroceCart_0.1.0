@@ -181,7 +181,7 @@ const Cart = () => {
             </Motion.button>
 
             <p className="text-xs text-gray-500 mt-4 text-center">
-              🚚 Free delivery on orders above ₹499
+              🚚 Free delivery on orders above ₹99
             </p>
           </div>
         </Motion.div>

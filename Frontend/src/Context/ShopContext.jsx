@@ -3,13 +3,14 @@ import { createContext, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import api from "../Api/axios.js";
 import { useNavigate } from "react-router-dom";
+import { STANDARD_DELIVERY_FEE } from "../config/delivery.js";
 
 export const ShopContext = createContext();
 export const backend_URL = import.meta.env.VITE_BACKEND_URL;
 
 const ShopCartProvider = ({ children }) => {
   const currency = "₹";
-  const delivery_fee = 10;
+  const delivery_fee = STANDARD_DELIVERY_FEE;
   const backend_URL = import.meta.env.VITE_BACKEND_URL;
 
   const [search, setSearch] = useState("");

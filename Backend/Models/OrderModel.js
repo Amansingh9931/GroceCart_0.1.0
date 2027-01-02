@@ -140,6 +140,10 @@ const orderSchema = new mongoose.Schema({
     ref: "store",
     default: null,
   },
+  idempotencyKey: {
+    type: String,
+    default: null,
+  },
   pickerId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "user",
@@ -156,6 +160,11 @@ const orderSchema = new mongoose.Schema({
   packedAt: { type: Date, default: null },
   reservationReleased: { type: Boolean, default: false },
 }, { timestamps: true });
+
+orderSchema.index(
+  { idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: "string" } } }
+);
 
 const OrderModel =
   mongoose.models.order || mongoose.model("order", orderSchema);

@@ -7,7 +7,12 @@ import UserModel from "../Models/UserModel.js";
 import { transitionOrder } from "./orderStateService.js";
 
 export const assignLeastBusyPicker = async (storeId, session) => {
-  const pickers = await UserModel.find({ role: "picker", storeId, status: "active", shiftActive: true })
+  const pickers = await UserModel.find({
+    role: { $in: ["picker", "darkStoreEmployee"] },
+    storeId,
+    status: "active",
+    shiftActive: true,
+  })
     .select("_id")
     .lean()
     .session(session);

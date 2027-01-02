@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ShopContext } from "../../Context/ShopContext.jsx";
 import { useAuth } from "../../Context/AuthContext.jsx";
@@ -25,6 +25,7 @@ import {
 import { MapContainer, TileLayer, Marker } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
+import { FREE_DELIVERY_THRESHOLD, getDeliveryFee } from "../../config/delivery.js";
 
 const markerIcon = new L.Icon({
   iconUrl: "https://unpkg.com/leaflet@1.9.3/dist/images/marker-icon.png",
@@ -40,7 +41,6 @@ export default function PlaceOrder() {
     products,
     navigate,
     setCartItems,
-    delivery_fee,
     getCartAmount,
     currency,
   } = useContext(ShopContext);
@@ -48,6 +48,7 @@ export default function PlaceOrder() {
   const { user } = useAuth();
 
   const [placing, setPlacing] = useState(false);
+  const idempotencyKeyRef = useRef("");
   const [locationLoading, setLocationLoading] = useState(false);
   const [activePaymentTab, setActivePaymentTab] = useState("cod"); // "wallets", "cards", "netbanking", "upi", "cod", "paylater"
   const [showAddressEdit, setShowAddressEdit] = useState(false);
@@ -271,8 +272,7 @@ export default function PlaceOrder() {
 
   const orderItems = buildOrderItems();
   const subtotal = getCartAmount();
-  const isFreeDelivery = subtotal >= 99;
-  const currentDeliveryFee = subtotal === 0 ? 0 : isFreeDelivery ? 0 : (delivery_fee || 10);
+  const currentDeliveryFee = getDeliveryFee(subtotal);
   const totalAmount = subtotal + currentDeliveryFee;
 
   const chooseSavedAddress = (address) => {
@@ -397,6 +397,9 @@ export default function PlaceOrder() {
     }
 
     setPlacing(true);
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+    }
 
     try {
       let addressId = selectedAddressId;
@@ -434,7 +437,12 @@ export default function PlaceOrder() {
           amount: totalAmount,
           paymentMethod: activePaymentTab.toUpperCase(),
         },
-        { headers: { Authorization: `Bearer ${token}` } }
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "X-Idempotency-Key": idempotencyKeyRef.current,
+          },
+        }
       );
 
       if (activePaymentTab !== "cod") {

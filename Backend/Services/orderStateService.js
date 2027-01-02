@@ -22,7 +22,7 @@ const ADMIN_TRANSITIONS = {
 
 const DELIVERY_TRANSITIONS = {
   Packed: ["Assigned"],
-  Assigned: ["Out for Delivery"],
+  Assigned: ["Out for Delivery", "Packed"],
   "Out for Delivery": ["Delivered"],
 };
 

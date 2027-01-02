@@ -2,6 +2,7 @@ import express from "express";
 import crypto from "crypto";
 import mongoose from "mongoose";
 import cors from "cors";
+import helmet from "helmet";
 import "dotenv/config";
 import connectDB from "./Config/db.js";
 import http from "http";
@@ -46,6 +47,7 @@ const requestLogger = (req, res, next) => {
 };
 
 app.use(requestLogger);
+app.use(helmet());
 
 app.get("/health", (req, res) => {
   res.json({ success: true, status: "ok", requestId: req.requestId });

@@ -14,13 +14,13 @@ import {
 const router = express.Router();
 
 router.post("/staff", adminAuth, createStoreStaff);
-router.get("/dashboard", storeAuth(["storeManager"]), getStoreDashboard);
-router.post("/stock/receive", storeAuth(["storeManager"]), receiveStock);
-router.post("/shift", storeAuth(["picker"]), setShift);
-router.post("/orders/:orderId/assign", storeAuth(["storeManager"]), assignOrder);
-router.post("/orders/:orderId/pack", storeAuth(["picker"]), packOrder);
-router.post("/orders/:orderId/missing", storeAuth(["picker"]), reportMissingItems);
-router.post("/orders/:orderId/missing/:productId/resolve", storeAuth(["storeManager"]), async (req, res) => {
+router.get("/dashboard", storeAuth(["storeManager", "darkStoreManager", "picker", "darkStoreEmployee"]), getStoreDashboard);
+router.post("/stock/receive", storeAuth(["storeManager", "darkStoreManager"]), receiveStock);
+router.post("/shift", storeAuth(["picker", "darkStoreEmployee"]), setShift);
+router.post("/orders/:orderId/assign", storeAuth(["storeManager", "darkStoreManager"]), assignOrder);
+router.post("/orders/:orderId/pack", storeAuth(["picker", "darkStoreEmployee"]), packOrder);
+router.post("/orders/:orderId/missing", storeAuth(["picker", "darkStoreEmployee"]), reportMissingItems);
+router.post("/orders/:orderId/missing/:productId/resolve", storeAuth(["storeManager", "darkStoreManager"]), async (req, res) => {
   const order = await (await import("../../Models/OrderModel.js")).default.findOne({
     _id: req.params.orderId,
     storeId: req.user.storeId,

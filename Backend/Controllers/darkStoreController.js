@@ -10,10 +10,23 @@ import { transitionOrder } from "../Services/orderStateService.js";
 
 export const getStoreDashboard = async (req, res) => {
   const storeId = req.user.storeId;
+  const employeeRole = ["picker", "darkStoreEmployee"].includes(req.user.role);
+  if (employeeRole) {
+    const tasks = await OrderModel.find({
+      storeId,
+      pickerId: req.user.id,
+      status: { $in: ["Picking", "Packed"] },
+    }).sort({ createdAt: 1 });
+    return res.json({ success: true, tasks, role: req.user.role });
+  }
   const [orders, inventory, pickers, expiring] = await Promise.all([
     OrderModel.find({ storeId, status: { $in: ["Placed", "Confirmed", "Picking", "Packed", "Assigned"] } }).sort({ createdAt: 1 }),
     InventoryModel.find({ storeId }).populate("productId", "name"),
-    UserModel.find({ storeId, role: "picker", status: "active" }).select("name shiftActive"),
+    UserModel.find({
+      storeId,
+      role: { $in: ["picker", "darkStoreEmployee"] },
+      status: "active",
+    }).select("name shiftActive role"),
     BatchModel.find({ storeId, expiryDate: { $lte: new Date(Date.now() + 7 * 86400000) } }).populate("productId", "name"),
   ]);
   res.json({
@@ -67,7 +80,13 @@ export const assignOrder = async (req, res) => {
     let order;
     await session.withTransaction(async () => {
       const pickerId = req.body.pickerId || await assignLeastBusyPicker(req.user.storeId, session);
-      const picker = await UserModel.findOne({ _id: pickerId, role: "picker", storeId: req.user.storeId, status: "active", shiftActive: true }).session(session);
+      const picker = await UserModel.findOne({
+        _id: pickerId,
+        role: { $in: ["picker", "darkStoreEmployee"] },
+        storeId: req.user.storeId,
+        status: "active",
+        shiftActive: true,
+      }).session(session);
       if (!picker) throw new Error("PICKER_UNAVAILABLE");
       order = await OrderModel.findOneAndUpdate(
         { _id: req.params.orderId, storeId: req.user.storeId, status: "Confirmed" },
@@ -112,7 +131,9 @@ export const reportMissingItems = async (req, res) => {
 
 export const createStoreStaff = async (req, res) => {
   const { name, email, password, role, storeId } = req.body;
-  if (!["storeManager", "picker"].includes(role)) return res.status(400).json({ message: "Invalid store role" });
+  if (!["storeManager", "picker", "darkStoreManager", "darkStoreEmployee"].includes(role)) {
+    return res.status(400).json({ message: "Invalid store role" });
+  }
   const store = await StoreModel.findById(storeId);
   if (!store) return res.status(404).json({ message: "Store not found" });
   const bcrypt = (await import("bcryptjs")).default;

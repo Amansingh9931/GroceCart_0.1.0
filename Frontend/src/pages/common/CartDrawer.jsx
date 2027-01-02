@@ -2,11 +2,11 @@ import { useContext, useMemo } from "react";
 import { X, Minus, Plus, Trash2, ShoppingBag, ShieldCheck, Zap, ArrowRight, Truck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { ShopContext } from "../../Context/ShopContext.jsx";
+import { FREE_DELIVERY_THRESHOLD, getDeliveryFee } from "../../config/delivery.js";
 
 const FALLBACK_IMAGE = "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200"><rect width="200" height="200" rx="20" fill="#ecfdf5"/><g fill="#059669" font-family="Arial,sans-serif" text-anchor="middle"><text x="100" y="92" font-size="18" font-weight="700">GroceCart</text><text x="100" y="118" font-size="12">Image unavailable</text></g></svg>'
 );
-const FREE_DELIVERY_THRESHOLD = 99;
 
 export default function CartDrawer() {
   const navigate = useNavigate();
@@ -46,7 +46,7 @@ export default function CartDrawer() {
   const total = getCartAmount();
   const count = getCartCount();
   const isFreeDelivery = total >= FREE_DELIVERY_THRESHOLD;
-  const deliveryFee = total === 0 ? 0 : isFreeDelivery ? 0 : 10;
+  const deliveryFee = getDeliveryFee(total);
   const grandTotal = Math.round((total + deliveryFee + Number.EPSILON) * 100) / 100;
   const savings = Math.round(total * 0.22); // Estimated 22% average MRP savings
 

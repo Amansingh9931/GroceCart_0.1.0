@@ -142,8 +142,8 @@ function App() {
           <Route path="earnings" element={<Earnings />} />
         </Route>
 
-        <Route path="/store-manager" element={<ProtectedRoute role="storeManager"><StoreManagerDashboard /></ProtectedRoute>} />
-        <Route path="/picker" element={<ProtectedRoute role="picker"><PickerScreen /></ProtectedRoute>} />
+        <Route path="/store-manager" element={<ProtectedRoute role={["storeManager", "darkStoreManager"]}><StoreManagerDashboard /></ProtectedRoute>} />
+        <Route path="/picker" element={<ProtectedRoute role={["picker", "darkStoreEmployee"]}><PickerScreen /></ProtectedRoute>} />
 
         <Route path="/unauthorized" element={<Unauthorized />} />
       </Routes>

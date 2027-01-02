@@ -10,7 +10,8 @@
     "migrate-orders": "node scripts/migrate-orders-phase2.js",
     "migrate-dark-store": "node scripts/migrate-dark-store.js",
     "backup:mongo": "node scripts/backup-mongo.js",
-    "test": "node --test test/**/*.test.js"
+    "test": "node --test test/*.test.js",
+    "test:jest": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand"
   },
   "keywords": [],
   "author": "",
@@ -27,6 +28,7 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.6",
     "google-auth-library": "^10.5.0",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.0.2",
     "multer": "^2.0.2",
@@ -37,6 +39,7 @@
     "validator": "^13.15.26"
   },
   "devDependencies": {
+    "jest": "^30.5.2",
     "mongodb-memory-server": "^12.1.0",
     "supertest": "^7.3.2"
   }

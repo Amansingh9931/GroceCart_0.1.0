@@ -115,6 +115,13 @@ const acceptOrder = async (req, res) => {
         const agent = await userModel.findById(deliveryAgentId).session(session);
         if (!agent || agent.status !== "active") throw new Error("Agent unavailable");
 
+        const claimedAgent = await userModel.findOneAndUpdate(
+          { _id: deliveryAgentId, activeOrderId: null },
+          { $set: { activeOrderId: orderId } },
+          { new: true, session }
+        );
+        if (!claimedAgent) throw new Error("AGENT_ALREADY_ACTIVE");
+
         const order = await orderModel.findOneAndUpdate(
           { _id: orderId, status: "Packed", deliveryAgentId: null },
           {
@@ -142,7 +149,10 @@ const acceptOrder = async (req, res) => {
     }
     emitOrderStatusUpdate(acceptedOrder._id, acceptedOrder.status);
 
-    console.log("[AcceptOrder] ✅ Order accepted successfully:", { orderId, agentName: order.deliveryAgentName });
+    console.log("[AcceptOrder] ✅ Order accepted successfully:", {
+      orderId,
+      agentName: acceptedOrder.deliveryAgentName,
+    });
 
     res.json({
       success: true,
@@ -152,6 +162,9 @@ const acceptOrder = async (req, res) => {
   } catch (err) {
     if (err.message === "ORDER_UNAVAILABLE") {
       return res.status(409).json({ success: false, message: "Order is no longer available" });
+    }
+    if (err.message === "AGENT_ALREADY_ACTIVE") {
+      return res.status(409).json({ success: false, message: "Complete current delivery first" });
     }
     console.log("[AcceptOrder] ❌ Error:", err.message);
     res.status(500).json({ success: false, message: err.message });
@@ -315,7 +328,7 @@ const markDelivered = async (req, res) => {
 
       await userModel.findByIdAndUpdate(
         deliveryAgentId,
-        { $inc: { totalEarnings: commission, totalDeliveries: 1 } },
+        { $inc: { totalEarnings: commission, totalDeliveries: 1 }, $set: { activeOrderId: null } },
         { session }
       );
     });
@@ -448,11 +461,19 @@ const rejectOrder = async (req, res) => {
       });
     }
 
-    order.deliveryAgentId = null;
-    order.deliveryAgentName = null;
-    order.status = "Packed";
-    order.acceptedAt = null;
-    await order.save();
+    await transitionOrder({
+      orderId,
+      to: "Packed",
+      changedBy: deliveryAgentId,
+      reason: "Delivery agent rejected",
+      actorRole: "deliveryBoy",
+    });
+    await orderModel.updateOne(
+      { _id: orderId },
+      { $set: { deliveryAgentId: null, deliveryAgentName: null, acceptedAt: null } }
+    );
+    await userModel.updateOne({ _id: deliveryAgentId }, { $set: { activeOrderId: null } });
+    emitOrderStatusUpdate(orderId, "Packed");
 
     res.json({
       success: true,

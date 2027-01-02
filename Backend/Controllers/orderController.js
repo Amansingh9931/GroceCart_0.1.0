@@ -12,6 +12,9 @@ import crypto from "crypto";
 import Razorpay from "razorpay";
 import { releaseOrderReservations } from "../Services/reservationService.js";
 import { sendDeliveryOtpEmail } from "../Services/emailService.js";
+import { calculateDeliveryFee, cancelOrderWithRestock } from "../Services/orderService.js";
+import { cacheDelete } from "../Services/cacheService.js";
+import { emitOrderStatusUpdate } from "../socketServer.js";
 
 const copyAddress = (address) => ({
   firstName: address.firstName,
@@ -37,6 +40,18 @@ const placeOrder = async (req, res) => {
   try {
     const userId = req.user.id;
     const { items, addressId, paymentMethod = "COD", couponCode } = req.body;
+    const idempotencyKey = String(req.headers?.["x-idempotency-key"] || req.body.idempotencyKey || "").trim().slice(0, 128);
+    if (idempotencyKey) {
+      const existing = await orderModel.findOne({ idempotencyKey, userId }).lean();
+      if (existing) {
+        return res.status(200).json({
+          success: true,
+          message: "Order already placed",
+          orderId: existing._id,
+          idempotent: true,
+        });
+      }
+    }
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: "At least one item is required" });
     }
@@ -133,7 +148,7 @@ const placeOrder = async (req, res) => {
         if (coupon.maxDiscount) discount = Math.min(discount, coupon.maxDiscount);
         await CouponModel.updateOne({ _id: coupon._id }, { $addToSet: { usedBy: userId } }, { session });
       }
-      const deliveryFee = subtotal >= 99 ? 0 : 10;
+      const deliveryFee = calculateDeliveryFee(subtotal);
       const [order] = await orderModel.create([{
         userId,
         storeId: store._id,
@@ -146,6 +161,7 @@ const placeOrder = async (req, res) => {
         addressId,
         deliveryAddress: copyAddress(address),
         status: "Placed",
+        idempotencyKey: idempotencyKey || null,
         statusHistory: [{ from: null, to: "Placed", changedBy: userId, reason: "Order placed", changedAt: new Date() }],
         paymentMethod,
         payment: paymentMethod === "COD" ? false : false,
@@ -172,6 +188,20 @@ const placeOrder = async (req, res) => {
 
     res.status(201).json({ success: true, message: "Order placed", orderId: createdOrder._id });
   } catch (err) {
+    if (err?.code === 11000) {
+      const idempotencyKey = String(req.headers?.["x-idempotency-key"] || req.body.idempotencyKey || "").trim();
+      if (idempotencyKey) {
+        const existing = await orderModel.findOne({ idempotencyKey, userId: req.user.id }).lean();
+        if (existing) {
+          return res.status(200).json({
+            success: true,
+            message: "Order already placed",
+            orderId: existing._id,
+            idempotent: true,
+          });
+        }
+      }
+    }
     const insufficient = err.message === "INSUFFICIENT_STOCK";
     res.status(insufficient ? 409 : 500).json({
       success: false,
@@ -285,23 +315,23 @@ export const razorpayWebhook = async (req, res) => {
 export const cancelOrder = async (req, res) => {
   const session = await mongoose.startSession();
   try {
+    let cancelledOrder;
     await session.withTransaction(async () => {
-      const order = await orderModel.findOne({ _id: req.params.orderId, userId: req.user.id }).session(session);
-      if (!order) throw new Error("ORDER_NOT_FOUND");
-      if (!["Placed", "Confirmed"].includes(order.status)) throw new Error("ORDER_NOT_CANCELLABLE");
-      await releaseOrderReservations({
-        orderId: order._id,
-        changedBy: req.user.id,
+      cancelledOrder = await cancelOrderWithRestock({
+        orderId: req.params.orderId,
+        userId: req.user.id,
+        actorRole: "user",
         reason: req.body.reason || "Cancelled by customer",
         session,
       });
-      order.cancellation = { reason: req.body.reason || "Cancelled by customer", cancelledAt: new Date() };
-      await order.save({ session });
     });
-    res.json({ success: true, message: "Order cancelled" });
+    if (!cancelledOrder) throw new Error("ORDER_NOT_CANCELLABLE");
+    await cacheDelete("catalogue:mongodb-products:v1");
+    emitOrderStatusUpdate(cancelledOrder._id, "Cancelled");
+    res.json({ success: true, message: "Order cancelled", order: cancelledOrder });
   } catch (error) {
-    const code = error.message === "ORDER_NOT_FOUND" ? 404 : error.message === "ORDER_NOT_CANCELLABLE" ? 409 : 500;
-    res.status(code).json({ success: false, message: error.message });
+    const code = error.message === "ORDER_NOT_CANCELLABLE" ? 409 : 500;
+    res.status(code).json({ success: false, message: code === 500 ? "Unable to cancel order" : "Order cannot be cancelled" });
   } finally {
     await session.endSession();
   }
@@ -423,6 +453,27 @@ const userOrders = async (req, res) => {
 const updateStatus = async (req, res) => {
   try {
     const { orderId, status } = req.body;
+    if (status === "Cancelled") {
+      const session = await mongoose.startSession();
+      try {
+        let cancelledOrder;
+        await session.withTransaction(async () => {
+          cancelledOrder = await cancelOrderWithRestock({
+            orderId,
+            userId: req.user.id,
+            actorRole: "admin",
+            reason: "Cancelled by admin",
+            session,
+          });
+        });
+        if (!cancelledOrder) throw new Error("Order cannot be cancelled");
+        await cacheDelete("catalogue:mongodb-products:v1");
+        emitOrderStatusUpdate(cancelledOrder._id, "Cancelled");
+        return res.json({ success: true, message: "Status updated", order: cancelledOrder });
+      } finally {
+        await session.endSession();
+      }
+    }
     const order = await transitionOrder({
       orderId,
       to: status,
@@ -430,6 +481,7 @@ const updateStatus = async (req, res) => {
       reason: "Admin status update",
       actorRole: "admin",
     });
+    emitOrderStatusUpdate(order._id, order.status);
     res.json({ success: true, message: "Status updated", order });
   } catch (err) {
     console.log(err);
