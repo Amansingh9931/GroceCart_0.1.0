@@ -165,6 +165,10 @@ orderSchema.index(
   { idempotencyKey: 1 },
   { unique: true, partialFilterExpression: { idempotencyKey: { $type: "string" } } }
 );
+orderSchema.index({ userId: 1, date: -1 });
+orderSchema.index({ status: 1, deliveryAgentId: 1, date: -1 });
+orderSchema.index({ storeId: 1, status: 1, createdAt: 1 });
+orderSchema.index({ date: -1 });
 
 const OrderModel =
   mongoose.models.order || mongoose.model("order", orderSchema);

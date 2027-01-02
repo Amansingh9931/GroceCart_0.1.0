@@ -65,4 +65,7 @@ const productSchema = new mongoose.Schema(
 const productModel =
   mongoose.models.Product || mongoose.model("Product", productSchema);
 
+productSchema.index({ category: 1, stock: 1, price: 1 });
+productSchema.index({ name: "text", description: "text" });
+
 export default productModel;

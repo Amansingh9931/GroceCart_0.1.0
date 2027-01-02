@@ -2,6 +2,10 @@ import cloudinary from "../Config/cloudinary.js";
 import productModel from "../Models/ProductModel.js";
 import mongoose from "mongoose";
 import { cacheDelete, cacheGet, cacheSet } from "../Services/cacheService.js";
+import {
+  buildMongoSearchFilters,
+  searchCachedCatalogue,
+} from "../Services/searchService.js";
 
 const CATALOGUE_CACHE_KEY = "catalogue:mongodb-products:v1";
 const CATALOGUE_CACHE_TTL_SECONDS = 300;
@@ -222,32 +226,31 @@ const listAllProducts = async (req, res) => {
   }
 };
 
-const normalizeSearchTerm = (value = "") =>
-  String(value).toLowerCase().trim().replace(/[^a-z0-9]+/g, " ").trim();
-
-const buildSearchQuery = (query) => {
-  const terms = normalizeSearchTerm(query).split(/\s+/).filter(Boolean);
-  if (!terms.length) return {};
-  return {
-    $or: [
-      { name: { $regex: terms.join("|"), $options: "i" } },
-      { description: { $regex: terms.join("|"), $options: "i" } },
-      { category: { $regex: terms.join("|"), $options: "i" } },
-      { subCategory: { $regex: terms.join("|"), $options: "i" } },
-      { searchKeywords: { $in: terms } },
-    ],
-  };
-};
-
 const searchProducts = async (req, res) => {
   try {
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
-    const category = String(req.query.category || "").trim();
     const sortBy = String(req.query.sortBy || "featured");
-    const query = buildSearchQuery(req.query.q);
-    if (category) query.category = new RegExp(`^${category.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+    const searchText = String(req.query.q || "").trim();
+    const filters = {
+      category: req.query.category,
+      minPrice: req.query.minPrice,
+      maxPrice: req.query.maxPrice,
+      inStock: req.query.inStock,
+    };
 
+    if (searchText) {
+      const cached = await searchCachedCatalogue({ query: searchText, filters, page, limit, sortBy });
+      if (!cached) return res.status(503).json({ success: false, message: "Search unavailable" });
+      return res.json({
+        success: true,
+        ...cached,
+        mode: "cached",
+        degraded: true,
+      });
+    }
+
+    const query = buildMongoSearchFilters(filters);
     const sort = sortBy === "price-low"
       ? { price: 1 }
       : sortBy === "price-high"
@@ -255,7 +258,6 @@ const searchProducts = async (req, res) => {
         : sortBy === "name"
           ? { name: 1 }
           : { createdAt: -1 };
-
     const [products, total] = await Promise.all([
       productModel.find(query).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
       productModel.countDocuments(query),
@@ -264,13 +266,42 @@ const searchProducts = async (req, res) => {
       success: true,
       products,
       pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
-      mode: "keyword",
+      mode: "database",
     });
   } catch (error) {
     console.error("Product search error:", error);
-    res.status(500).json({ success: false, message: "Search failed" });
+    try {
+      const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
+      const cached = await searchCachedCatalogue({
+        query: String(req.query.q || "").trim(),
+        filters: {
+          category: req.query.category,
+          minPrice: req.query.minPrice,
+          maxPrice: req.query.maxPrice,
+          inStock: req.query.inStock,
+        },
+        page,
+        limit,
+        sortBy: String(req.query.sortBy || "featured"),
+      });
+      if (cached) {
+        return res.json({ success: true, ...cached, mode: "cached", degraded: true });
+      }
+    } catch (fallbackError) {
+      console.error("Cached product search error:", fallbackError);
+    }
+    return res.status(503).json({ success: false, message: "Search unavailable" });
   }
 };
 
 
-export { addProduct, editProduct, deleteProduct, singleProduct, listProduct, listAllProducts, searchProducts };
+export {
+  addProduct,
+  editProduct,
+  deleteProduct,
+  singleProduct,
+  listProduct,
+  listAllProducts,
+  searchProducts,
+};

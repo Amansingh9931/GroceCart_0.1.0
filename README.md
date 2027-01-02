@@ -66,6 +66,16 @@ Nginx (Docker frontend)
 
 Protected routes require `Authorization: Bearer <token>`.
 
+## Load testing
+
+Run k6 against a running environment with:
+
+```bash
+k6 run -e BASE_URL=http://127.0.0.1:8000 -e AUTH_TOKEN=<customer-token> Backend/scripts/k6-load-test.js
+```
+
+Record the k6 `http_req_failed`, `http_req_duration` p95, and throughput values for the before/after comparison. The repository intentionally does not contain fabricated benchmark numbers; rerun the same script against the pre-change and post-change deployments.
+
 ## Demo accounts
 
 Use only local/non-production sample values:

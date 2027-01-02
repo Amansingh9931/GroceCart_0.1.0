@@ -15,6 +15,7 @@ import { sendDeliveryOtpEmail } from "../Services/emailService.js";
 import { calculateDeliveryFee, cancelOrderWithRestock } from "../Services/orderService.js";
 import { cacheDelete } from "../Services/cacheService.js";
 import { emitOrderStatusUpdate } from "../socketServer.js";
+import { enqueueOrderEvent } from "../Services/queueService.js";
 
 const copyAddress = (address) => ({
   firstName: address.firstName,
@@ -187,6 +188,7 @@ const placeOrder = async (req, res) => {
     });
 
     res.status(201).json({ success: true, message: "Order placed", orderId: createdOrder._id });
+    await enqueueOrderEvent("order.created", createdOrder._id);
   } catch (err) {
     if (err?.code === 11000) {
       const idempotencyKey = String(req.headers?.["x-idempotency-key"] || req.body.idempotencyKey || "").trim();
@@ -367,10 +369,16 @@ const placeOrderRazorpay = async (req, res) => {};
 // all order data for admin (most recent first)
 const allOrders = async (req, res) => {
   try {
-    const orders = await orderModel
-      .find({})
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
+    const [orders, total] = await Promise.all([
+      orderModel.find({})
       .sort({ date: -1, createdAt: -1 })
-      .populate("addressId");
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate("addressId"),
+      orderModel.countDocuments({}),
+    ]);
     
     // Fetch product images for each item in orders
     const ordersWithImages = await Promise.all(
@@ -399,7 +407,11 @@ const allOrders = async (req, res) => {
       })
     );
 
-    res.json({ success: true, orders: ordersWithImages });
+    res.json({
+      success: true,
+      orders: ordersWithImages,
+      pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+    });
   } catch (err) {
     console.log(err);
     res.json({ success: false, message: err.message });
@@ -410,10 +422,16 @@ const allOrders = async (req, res) => {
 const userOrders = async (req, res) => {
   try {
     const userId = req.user.id;
-    const orders = await orderModel
-      .find({ userId })
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
+    const [orders, total] = await Promise.all([
+      orderModel.find({ userId })
       .sort({ date: -1, createdAt: -1 })
-      .populate("addressId");
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate("addressId"),
+      orderModel.countDocuments({ userId }),
+    ]);
 
     // Fetch product images for each item in orders
     const ordersWithImages = await Promise.all(
@@ -442,7 +460,11 @@ const userOrders = async (req, res) => {
       })
     );
 
-    res.json({ success: true, orders: ordersWithImages });
+    res.json({
+      success: true,
+      orders: ordersWithImages,
+      pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+    });
   } catch (err) {
     console.log(err);
     res.json({ success: false, message: err.message });

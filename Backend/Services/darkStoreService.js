@@ -5,6 +5,7 @@ import StockMovementModel from "../Models/StockMovementModel.js";
 import OrderModel from "../Models/OrderModel.js";
 import UserModel from "../Models/UserModel.js";
 import { transitionOrder } from "./orderStateService.js";
+import { enqueueRiderAssignment } from "./queueService.js";
 
 export const assignLeastBusyPicker = async (storeId, session) => {
   const pickers = await UserModel.find({
@@ -53,4 +54,5 @@ export const deductForPacking = async ({ orderId, storeId, pickerId, session }) 
     if (remaining > 0) throw new Error("INSUFFICIENT_BATCH_STOCK");
   }
   await transitionOrder({ orderId, to: "Packed", changedBy: pickerId, reason: "Packing completed", actorRole: "admin", session });
+  await enqueueRiderAssignment(orderId);
 };
